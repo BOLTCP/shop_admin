@@ -7,6 +7,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { Button } from "@/components/ui/button"
+import { signOut } from "@/app/auth/signout/route"
 
 export default async function Home() {
   console.log('--- Home page loading with Cookie Auth & RLS ---');
@@ -66,6 +68,9 @@ export default async function Home() {
             )}
           </TableBody>
         </Table>
+        <form action={signOut} method="post">
+          <Button type="submit">Sign Out</Button>
+        </form>
       </div>
     </div>
   )

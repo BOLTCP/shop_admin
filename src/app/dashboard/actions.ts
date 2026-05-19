@@ -4,8 +4,117 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 
 // ─── Products ────────────────────────────────────────────────────────────────
+export async function fetchProducts(selectedCategory?: string) {
+  const supabase = await createClient()
+  
+  if (!selectedCategory) {
+    return { category: null, catProducts: null };
+  }
+
+  const cat = await supabase.from('categories')
+    .select('cat_name, path_string')
+    .eq('uuid', selectedCategory)
+    .single()
+  
+  const products = await supabase.from('products')
+    .select(`
+      *,
+      brands!inner (
+        brand_name,
+        slug,
+        logo_url
+      )
+    `)
+    .eq('category_path_string', cat.data?.path_string)
+  
+  return { category: cat, catProducts: products };
+}
+
 export async function createProduct(formData: FormData) {
   // TODO: implement
+}
+
+export async function createProductImage(formData: FormData) {
+
+  const supabase = await createClient()
+
+  // Extract image data from FormData
+  const imageType = formData.get('imageType') as 'thumbnail' | 'gallery'
+  const productId = formData.get('productId') as string
+  const imageUrl = formData.get('imageUrl') as string | null
+  const imageFile = formData.get('imageFile') as File | null
+  
+  let finalImageUrl: string | null = null
+  
+    // If file is provided, upload to Supabase Storage
+    const fileExt = imageFile?.name.split('.').pop()
+    const fileName = `${productId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
+    const filePath = `products/${fileName}`
+    
+    // Upload file to Supabase Storage bucket 'products'
+    try {
+
+      const { data: uploadData, error: uploadError } = await supabase.storage
+      .from('product_images')
+      .upload(filePath, imageFile!, { 
+        upsert: true
+      })
+    
+      if (uploadError) {
+        console.error('Error uploading image:', uploadError)
+        throw new Error(`Failed to upload image: ${uploadError.message}`)
+      }
+    } catch (error) {
+      console.error('Error uploading image:', error)
+      throw new Error(`Failed to upload image: ${error}`)
+    }
+    
+    // Get public URL for the uploaded file
+    const { data: { publicUrl } } = supabase.storage
+      .from('products')
+      .getPublicUrl(filePath)
+    
+    finalImageUrl = publicUrl
+  
+  if (!finalImageUrl) {
+    throw new Error('No image URL or file provided')
+  }
+  
+  // Update product record with the new image URL
+  if (imageType === 'thumbnail') {
+    const { error: updateError } = await supabase
+      .from('products')
+      .update({ thumbnail_url: finalImageUrl })
+      .eq('uuid', productId)
+    
+    if (updateError) {
+      console.error('Error updating product thumbnail:', updateError)
+      throw new Error(`Failed to update product thumbnail: ${updateError.message}`)
+    }
+  } else {
+    // For gallery images, append to existing images_url array
+    const { data: product } = await supabase
+      .from('products')
+      .select('images_url')
+      .eq('uuid', productId)
+      .single()
+    
+    const currentImages = product?.images_url || []
+    const updatedImages = [...currentImages, finalImageUrl]
+    
+    const { error: updateError } = await supabase
+      .from('products')
+      .update({ images_url: updatedImages })
+      .eq('uuid', productId)
+    
+    if (updateError) {
+      console.error('Error updating product gallery:', updateError)
+      throw new Error(`Failed to update product gallery: ${updateError.message}`)
+    }
+  }
+  
+  revalidatePath('/dashboard')
+  return { success: true, imageUrl: finalImageUrl }
 }
 
 export async function updateProduct(formData: FormData) {
@@ -285,14 +394,158 @@ export async function deleteBrand(formData: FormData) {
 }
 
 // ─── Catalogue Tree ──────────────────────────────────────────────────────────
-export async function createCatalogueNode(formData: FormData) {
-  // TODO: implement
+
+export async function moveCategoryParent(formData: FormData) {
+  const supabase = await createClient()
+  const uuid = formData.get('uuid') as string
+  const new_parent_uuid = (formData.get('new_parent_uuid') as string) || null
+
+  const { data: cat } = await supabase
+    .from('categories')
+    .select('uuid, cat_name, slug, path, level')
+    .eq('uuid', uuid)
+    .single()
+  if (!cat) throw new Error('Category not found')
+
+  const oldPath = cat.path as string
+
+  let newPath = cat.slug!
+  let newPathString = cat.slug!
+  let newLevel = 0
+
+  if (new_parent_uuid) {
+    const { data: parent } = await supabase
+      .from('categories')
+      .select('path, path_string, level')
+      .eq('uuid', new_parent_uuid)
+      .single()
+    if (!parent) throw new Error('Parent not found')
+    newPath = parent.path ? `${parent.path}.${cat.slug}` : cat.slug!
+    newPathString = parent.path_string
+      ? `${parent.path_string}.${cat.slug}`
+      : cat.slug!
+    newLevel = (parent.level ?? 0) + 1
+  }
+
+  // Update the category itself
+  const { error } = await supabase
+    .from('categories')
+    .update({ path: newPath, path_string: newPathString, level: newLevel })
+    .eq('uuid', uuid)
+  if (error) throw new Error(error.message)
+
+  // Update all descendants
+  const { data: descendants } = await supabase
+    .from('categories')
+    .select('uuid, slug, cat_name, path, path_string, level')
+    .like('path', `${oldPath}.%`)
+
+  if (descendants && descendants.length > 0) {
+    for (const desc of descendants) {
+      const descPath = desc.path as string
+      const suffix = descPath.substring(oldPath.length) // e.g. ".child.grandchild"
+      const updatedPath = newPath + suffix
+      const depthDiff = newLevel - (cat.level ?? 0)
+      await supabase
+        .from('categories')
+        .update({
+          path: updatedPath,
+          path_string: updatedPath
+            .split('.')
+            .map((seg: string) => {
+              const found = descendants.find((d) => d.slug === seg)
+              if (found) return found.cat_name
+              if (seg === cat.slug) return cat.cat_name
+              return seg
+            })
+            .join('.'),
+          level: (desc.level ?? 0) + depthDiff,
+        })
+        .eq('uuid', desc.uuid)
+    }
+  }
+
+  revalidatePath('/dashboard')
 }
 
-export async function updateCatalogueNode(formData: FormData) {
-  // TODO: implement
+export async function moveCategoryOrder(formData: FormData) {
+  const supabase = await createClient()
+  const uuid = formData.get('uuid') as string
+  const direction = formData.get('direction') as 'up' | 'down'
+
+  // Get the category
+  const { data: cat } = await supabase
+    .from('categories')
+    .select('uuid, path, level, sort_order')
+    .eq('uuid', uuid)
+    .single()
+  if (!cat) throw new Error('Category not found')
+
+  const catPath = cat.path as string
+  const parentPath = catPath.includes('.')
+    ? catPath.substring(0, catPath.lastIndexOf('.'))
+    : null
+
+  // Get siblings (same parent, same level)
+  let query = supabase
+    .from('categories')
+    .select('uuid, sort_order, path')
+    .eq('level', cat.level ?? 0)
+    .order('sort_order')
+
+  const { data: allSameLevel } = await query
+  if (!allSameLevel) return
+
+  // Filter to actual siblings (same parent path)
+  const siblings = allSameLevel.filter((s) => {
+    const sPath = s.path as string
+    const sParent = sPath.includes('.')
+      ? sPath.substring(0, sPath.lastIndexOf('.'))
+      : null
+    return sParent === parentPath
+  })
+
+  const currentIndex = siblings.findIndex((s) => s.uuid === uuid)
+  if (currentIndex === -1) return
+
+  const swapIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1
+  if (swapIndex < 0 || swapIndex >= siblings.length) return
+
+  const sibling = siblings[swapIndex]
+
+  // Swap sort_order values
+  const tempOrder = cat.sort_order ?? 0
+  const siblingOrder = sibling.sort_order ?? 0
+
+  // If they have the same sort_order, assign sequential values
+  if (tempOrder === siblingOrder) {
+    // Re-index all siblings
+    for (let i = 0; i < siblings.length; i++) {
+      await supabase
+        .from('categories')
+        .update({ sort_order: i })
+        .eq('uuid', siblings[i].uuid)
+    }
+    // Then swap the two
+    await supabase
+      .from('categories')
+      .update({ sort_order: swapIndex })
+      .eq('uuid', uuid)
+    await supabase
+      .from('categories')
+      .update({ sort_order: currentIndex })
+      .eq('uuid', sibling.uuid)
+  } else {
+    await supabase
+      .from('categories')
+      .update({ sort_order: siblingOrder })
+      .eq('uuid', uuid)
+    await supabase
+      .from('categories')
+      .update({ sort_order: tempOrder })
+      .eq('uuid', sibling.uuid)
+  }
+
+  revalidatePath('/dashboard')
 }
 
-export async function deleteCatalogueNode(formData: FormData) {
-  // TODO: implement
-}

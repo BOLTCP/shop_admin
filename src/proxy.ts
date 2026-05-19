@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -19,25 +19,24 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  // Fetch the current authenticated session
   const { data: { user } } = await supabase.auth.getUser()
 
   const isLoginPage = request.nextUrl.pathname.startsWith('/login')
 
-  // 1. IF NOT LOGGED IN: Force traverse them to /login
+  // Auth routing logic
   if (!user && !isLoginPage) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
-  // 2. IF ALREADY LOGGED IN: Don't let them visit the login page again, kick them back to dashboard
   if (user && isLoginPage) {
-    return NextResponse.redirect(new URL('/', request.url))
+    return NextResponse.redirect(new URL('/dashboard', request.url))
   }
 
   return response
 }
 
-// Tells Next.js to run this middleware on every route EXCEPT static assets/images
 export const config = {
-  matcher: ['/((?!\_next/static|\_next/image|favicon.ico|.*\\.svg$).*)'],
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+  ],
 }

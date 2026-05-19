@@ -232,7 +232,9 @@ interface SpecSchemaBuilderProps {
   onChange: (schema: SpecNode[]) => void
 }
 
-export function SpecSchemaBuilder({ value, onChange }: SpecSchemaBuilderProps) {
+export function SpecSchemaBuilder({ value: rawValue, onChange }: SpecSchemaBuilderProps) {
+  const value: SpecNode[] = Array.isArray(rawValue) ? rawValue : []
+
   const addRoot = useCallback(() => {
     onChange([...value, makeEmptyNode()])
   }, [value, onChange])
