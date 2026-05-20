@@ -2,6 +2,8 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
+import { SupabaseClient } from '@supabase/supabase-js';
+import { Database } from '@/types/supabase';
 
 // ─── Products ────────────────────────────────────────────────────────────────
 export async function fetchProducts(selectedCategory?: string) {
@@ -19,7 +21,7 @@ export async function fetchProducts(selectedCategory?: string) {
   const products = await supabase.from('products')
     .select(`
       *,
-      brands!inner (
+      brands (
         brand_name,
         slug,
         logo_url
@@ -30,8 +32,115 @@ export async function fetchProducts(selectedCategory?: string) {
   return { category: cat, catProducts: products };
 }
 
+export async function fetchCategoryLineageSpecs(categoryUuid: string) {
+  const supabase = await createClient()
+
+  const { data: cat } = await supabase
+    .from('categories')
+    .select('path, spec_schema')
+    .eq('uuid', categoryUuid)
+    .single()
+
+  if (!cat?.path) return []
+
+  const pathStr = cat.path as string
+  const pathParts = pathStr.split('.')
+  const ancestorPaths = pathParts.map((_, i) => pathParts.slice(0, i + 1).join('.'))
+
+  const { data: ancestors } = await supabase
+    .from('categories')
+    .select('spec_schema, level, cat_name')
+    .in('path', ancestorPaths)
+    .order('level')
+
+  return ancestors || []
+}
+
 export async function createProduct(formData: FormData) {
-  // TODO: implement
+  const supabase = await createClient()
+
+  const name = formData.get('name') as string
+  const slug = formData.get('slug') as string
+  const sku = (formData.get('sku') as string) || null
+  const base_price = parseFloat(formData.get('base_price') as string)
+  const discount_price = formData.get('discount_price')
+    ? parseFloat(formData.get('discount_price') as string)
+    : null
+  const currency_text = (formData.get('currency_text') as string) || null
+  const stock_quantity = parseInt(formData.get('stock_quantity') as string) || 0
+  const brand_uuid = (formData.get('brand_uuid') as string) || null
+  const category_uuid = (formData.get('category_uuid') as string) || null
+  const tags_raw = formData.get('tags') as string | null
+  const specs_raw = formData.get('specs') as string | null
+  const thumbnail_index_raw = formData.get('thumbnail_index') as string | null
+
+  const tags: string[] = tags_raw ? JSON.parse(tags_raw) : []
+  const specs = specs_raw ? JSON.parse(specs_raw) : {}
+
+  let category_path: string | null = null
+  let category_path_string: string | null = null
+
+  if (category_uuid) {
+    const { data: cat } = await supabase
+      .from('categories')
+      .select('path, path_string')
+      .eq('uuid', category_uuid)
+      .single()
+    category_path = (cat?.path as string) || null
+    category_path_string = cat?.path_string || null
+  }
+
+  const productUuid = crypto.randomUUID()
+  const imageFiles = formData.getAll('images') as File[]
+  const uploadedUrls: string[] = []
+
+  for (const file of imageFiles) {
+    if (!file || file.size === 0) continue
+    const ext = file.name.split('.').pop() || 'jpg'
+    const filePath = `product/${productUuid}/${Date.now()}-${Math.random().toString(36).slice(7)}.${ext}`
+    const { error: uploadErr } = await supabase.storage
+      .from('product_images')
+      .upload(filePath, file, { upsert: true })
+    if (!uploadErr) {
+      const { data: { publicUrl } } = supabase.storage
+        .from('product_images')
+        .getPublicUrl(filePath)
+      uploadedUrls.push(publicUrl)
+    }
+  }
+
+  const thumbnailUrl =
+    thumbnail_index_raw !== null
+      ? (uploadedUrls[parseInt(thumbnail_index_raw)] ?? null)
+      : null
+
+  const { data, error } = await supabase
+    .from('products')
+    .insert({
+      uuid: productUuid,
+      name,
+      slug,
+      sku,
+      base_price,
+      discount_price,
+      currency_text,
+      stock_quantity,
+      brand_uuid,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      category_path: category_path as any,
+      category_path_string,
+      specs,
+      tags: tags.length > 0 ? tags : null,
+      thumbnail_url: thumbnailUrl,
+      images_url: uploadedUrls.length > 0 ? uploadedUrls : null,
+    })
+    .select(`*, brands(brand_name, slug, logo_url)`)
+    .single()
+
+  if (error) throw new Error(error.message)
+
+  revalidatePath('/dashboard')
+  return data
 }
 
 export async function createProductImage(formData: FormData) {
@@ -48,8 +157,8 @@ export async function createProductImage(formData: FormData) {
   
     // If file is provided, upload to Supabase Storage
     const fileExt = imageFile?.name.split('.').pop()
-    const fileName = `${productId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
-    const filePath = `products/${fileName}`
+    const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
+    const filePath = `product/${productId}/${fileName}`
     
     // Upload file to Supabase Storage bucket 'products'
     try {
@@ -71,7 +180,7 @@ export async function createProductImage(formData: FormData) {
     
     // Get public URL for the uploaded file
     const { data: { publicUrl } } = supabase.storage
-      .from('products')
+      .from('product_images')
       .getPublicUrl(filePath)
     
     finalImageUrl = publicUrl
@@ -117,8 +226,107 @@ export async function createProductImage(formData: FormData) {
   return { success: true, imageUrl: finalImageUrl }
 }
 
+export async function getProductImages(productId: string) {
+
+  const supabase = await createClient()
+
+  const { data: files } = await supabase.storage
+    .from('product_images')
+    .list(`products/${productId}`)
+  
+  if (!files || files.length === 0) {
+    return []
+  }
+
+  // Convert file metadata to public URLs
+  const urls = files.map(file => {
+    const { data: { publicUrl } } = supabase.storage
+      .from('product_images')
+      .getPublicUrl(`products/${productId}/${file.name}`)
+    return publicUrl
+  })
+  
+  return urls
+}
+
+export async function selectThumbnail(formData: FormData) {
+
+  const imageType = formData.get('imageType') as 'thumbnail' | 'gallery'
+  const productId = formData.get('productId') as string
+  const imageUrl = formData.get('imageUrl') as string | null
+  const imageFile = formData.get('imageFile') as File | null
+  const supabase = await createClient()
+
+  const { data: product } = await supabase
+    .from('products')
+    .update({
+      thumbnail_url: imageUrl,
+    })
+    .eq('uuid', productId)
+    .select()
+    .single()
+  
+  return imageUrl
+}
+
 export async function updateProduct(formData: FormData) {
-  // TODO: implement
+  const supabase = await createClient()
+
+  const productBefore = JSON.parse(formData.get('productBefore') as string) as Database['public']['Tables']['products']['Row']
+
+  const id = formData.get('id') as string
+  const name = formData.get('name') as string
+  const sku = formData.get('sku') as string
+  const slug = formData.get('slug') as string
+  const base_price = formData.get('base_price') as string
+  const discount_price = formData.get('discount_price') as string | null
+  const currency_text = formData.get('currency_text') as string | null
+  const stock_quantity = formData.get('stock_quantity') as string
+  const brand_uuid = formData.get('brand_uuid') as string | null
+
+  // Check if any values changed
+  const hasChanges = 
+    name !== productBefore.name ||
+    sku !== productBefore.sku ||
+    slug !== productBefore.slug ||
+    parseFloat(base_price) !== productBefore.base_price ||
+    (discount_price ? parseFloat(discount_price) : null) !== productBefore.discount_price ||
+    currency_text !== productBefore.currency_text ||
+    parseInt(stock_quantity) !== productBefore.stock_quantity ||
+    brand_uuid !== productBefore.brand_uuid
+
+  if (!hasChanges) {
+    return
+  }
+
+  const { data, error } = await supabase
+    .from('products')
+    .update({
+      name: name,
+      sku: sku,
+      slug: slug,
+      base_price: parseFloat(base_price),
+      discount_price: discount_price ? parseFloat(discount_price) : null,
+      currency_text: currency_text,
+      stock_quantity: parseInt(stock_quantity),
+      brand_uuid: brand_uuid,
+    })
+    .eq('uuid', id)
+    .select(`
+      *,
+      brands!inner (
+        brand_name,
+        slug,
+        logo_url
+      )
+    `)
+    .maybeSingle()
+
+  if (error) throw new Error(error.message)
+
+  revalidatePath('/dashboard')
+  
+  return data
 }
 
 export async function deleteProduct(formData: FormData) {
@@ -332,6 +540,22 @@ export async function deleteCategory(formData: FormData) {
 }
 
 // ─── Brands ──────────────────────────────────────────────────────────────────
+export async function fetchBrands() {
+  const supabase = await createClient()
+
+  try {
+    const [brandRes, linkRes] = await Promise.all([
+      supabase.from("brands").select("*").order("brand_name"),
+      supabase.from("brand_categories").select("brand_id, category_id"),
+    ])
+    return { data: brandRes.data || [], links: linkRes.data || [] }
+  } catch (e) {
+    if (e) throw new Error(e as string)
+  }
+
+  revalidatePath('/dashboard')
+}
+
 export async function createBrand(formData: FormData) {
   const supabase = await createClient()
 

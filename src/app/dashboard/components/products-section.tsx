@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,16 +10,21 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
-import { createProduct, updateProduct, deleteProduct, fetchProducts, createProductImage } from "../actions"
+import { ChevronUp, ChevronDown } from "lucide-react"
+import { createProduct, updateProduct, deleteProduct, fetchProducts, createProductImage, getProductImages, selectThumbnail, fetchBrands, fetchCategoryLineageSpecs } from "../actions"
 import { Database } from "@/types/supabase"
+import { SpecFieldsEditor, mergeSpecSchemas, validateSpecs } from "./spec-fields-editor"
+import { type SpecNode } from "./spec-schema-builder"
 
 export function ProductsSection({ selectedCategory }: { selectedCategory: string | undefined }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [recievedCategory, setRecievedCategory] = useState<Database['public']['Tables']['categories']['Row'] | null>(null)
+  const [sortingFns, setSortingFns] = useState<Record<string, 'asc' | 'desc'>>({})
 
   const [categoryFilter, setCategoryFilter] = useState<Database['public']['Tables']['categories']['Row'][] | null>(null)
   const [products, setProducts] = useState<Database['public']['Tables']['products']['Row'][] | null>(null)
+  const [refetchProduct, setRefetchProduct] = useState<Database['public']['Tables']['products']['Row'] | null>(null)
 
   useEffect(() => {
     const categoryProducts = async () => {
@@ -32,35 +37,51 @@ export function ProductsSection({ selectedCategory }: { selectedCategory: string
     categoryProducts();
   }, [selectedCategory]);
 
+  useEffect(() => {
+    if (refetchProduct) {
+      setProducts([...(products?.map((product) => product.uuid === refetchProduct.uuid ? refetchProduct : product) || [])])
+    }
+  },[refetchProduct])
+
+  useEffect(() => {
+    if (!products) return;
+    
+    const sortedProducts = [...products].sort((a, b) => {
+      for (const [column, direction] of Object.entries(sortingFns)) {
+        const aVal = a[column as keyof typeof a];
+        const bVal = b[column as keyof typeof b];
+        
+        if (aVal === bVal) continue;
+        
+        if (aVal == null) return direction === 'asc' ? 1 : -1;
+        if (bVal == null) return direction === 'asc' ? -1 : 1;
+        
+        if (typeof aVal === 'number' && typeof bVal === 'number') {
+          return direction === 'asc' ? aVal - bVal : bVal - aVal;
+        }
+        
+        if (typeof aVal === 'string' && typeof bVal === 'string') {
+          return direction === 'asc' 
+            ? aVal.localeCompare(bVal) 
+            : bVal.localeCompare(aVal);
+        }
+      }
+      return 0;
+    });
+    
+    setProducts(sortedProducts);
+  }, [sortingFns])
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Products: {recievedCategory && `(${recievedCategory.cat_name})`}</CardTitle>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button size="sm">+ Add Product</Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create Product</DialogTitle>
-            </DialogHeader>
-            <form action={createProduct} className="space-y-3">
-              <Input name="name" placeholder="Product name" required />
-              <Input name="sku" placeholder="SKU" required />
-              <Input name="price" type="number" step="0.01" placeholder="Price" required />
-              <Input name="stock" type="number" placeholder="Stock quantity" required />
-              <Input name="brand_id" placeholder="Brand ID" />
-              <Input name="category_id" placeholder="Category ID" />
-              <Input name="description" placeholder="Description" />
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button variant="outline">Cancel</Button>
-                </DialogClose>
-                <Button type="submit">Create</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <AddProductDialog
+          categoryUuid={selectedCategory}
+          onCreated={(product) =>
+            setProducts(prev => [...(prev || []), product as Database['public']['Tables']['products']['Row']])
+          }
+        />
         
         {editingId && (
           <ProductEditDialog
@@ -70,6 +91,7 @@ export function ProductsSection({ selectedCategory }: { selectedCategory: string
               setIsEditDialogOpen(open)
               if (!open) setEditingId(null)
             }}
+            onUpdateProduct={(product) => {setRefetchProduct(product)}}
           />
         )}
       </CardHeader>
@@ -79,11 +101,43 @@ export function ProductsSection({ selectedCategory }: { selectedCategory: string
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>SKU</TableHead>
-              <TableHead>Base Price</TableHead>
-              <TableHead>Discount Price</TableHead>
+              <TableHead>
+                Base Price
+                  <Button variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
+                          onClick={() => {setSortingFns({ 'base_price': sortingFns['base_price'] === 'asc' ? 'desc' : 'asc' })}}
+                  >
+                    <ChevronUp className="h-3 w-3 pl-1" />
+                    <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
+                  </Button>
+              </TableHead>
+              <TableHead>
+                Discount Price
+                <Button variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
+                        onClick={() => {setSortingFns({ 'discount_price': sortingFns['discount_price'] === 'asc' ? 'desc' : 'asc' })}}
+                >
+                    <ChevronUp className="h-3 w-3 pl-1" />
+                    <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
+                  </Button>
+              </TableHead>
               <TableHead>Currency</TableHead>
-              <TableHead>Stock</TableHead>
-              <TableHead>Brand UUID</TableHead>
+              <TableHead>
+                Stock
+                <Button  variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
+                         onClick={() => {setSortingFns({ 'stock_quantity': sortingFns['stock_quantity'] === 'asc' ? 'desc' : 'asc' })}}
+                >
+                    <ChevronUp className="h-3 w-3 pl-1" />
+                    <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
+                  </Button>
+              </TableHead>
+              <TableHead>
+                Brand UUID
+                <Button variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
+                        onClick={() => {setSortingFns({ 'brand_uuid': sortingFns['brand_uuid'] === 'asc' ? 'desc' : 'asc' })}}
+                >
+                  <ChevronUp className="h-3 w-3 pl-1" />
+                  <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
+                </Button>
+              </TableHead>
               <TableHead>Slug</TableHead>
               <TableHead>Thumbnail</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -146,16 +200,38 @@ export function ProductEditDialog({
   product,
   open,
   onOpenChange,
+  onUpdateProduct,
 }: {
   product: Database['public']['Tables']['products']['Row'] | undefined
   open: boolean
   onOpenChange: (open: boolean) => void
+  onUpdateProduct: (product: Database['public']['Tables']['products']['Row']) => void
 }) {
   const [isImageDialogOpen, setIsImageDialogOpen] = useState(false)
-  const [thumbnailUrl, setThumbnailUrl] = useState(product?.thumbnail_url || '')
+  const [isBrandDialogOpen, setIsBrandDialogOpen] = useState(false)
+  const [productImages, setProductImages] = useState<any[]>([])
+  const [thumbnail, setThumbnail] = useState<any>(null)
+  const [showProductImages, setShowProductImages] = useState(false)
+  const [thumbnailUrl, setThumbnailUrl] = useState<any[]>([])
   const [imagesUrl, setImagesUrl] = useState<string[]>(product?.images_url || [])
+  const [brandChange, setBrandChange] = useState<string | null>(null)
 
   if (!product) return null
+
+  const fetchProductImagesFromDb = async (product: Database['public']['Tables']['products']['Row']) => {
+    const images = await getProductImages(product.uuid)
+    if (images.length != 0) {
+      setProductImages(images)
+    } else {
+      setProductImages([])
+    }
+  }
+
+  useEffect(() => {
+    if (open) {
+      fetchProductImagesFromDb(product)
+    }
+  }, [open])
 
   const handleImageUpload = async (url: string, type: 'thumbnail' | 'gallery', file?: File) => {
     const formData = new FormData()
@@ -169,10 +245,53 @@ export function ProductEditDialog({
     const result = await createProductImage(formData)
     
     if (type === 'thumbnail') {
-      setThumbnailUrl(result.imageUrl)
+      setThumbnailUrl([])
     } else {
       setImagesUrl([...imagesUrl, result.imageUrl])
     }
+  }
+
+  const handleThumbnailSubmit = async (file: string) => {
+    const formData = new FormData()
+    formData.append('imageType', 'thumbnail')
+    formData.append('productId', product?.uuid)
+    formData.append('imageUrl', file)
+    if (typeof file !== 'string') {
+      formData.append('imageFile', file)
+    }
+    
+    const result = await selectThumbnail(formData)
+    console.log(result, 'here here listen thy')
+    
+    if (result) {
+      setThumbnailUrl([])
+    }
+  }
+console.log
+  const handleUpdateProduct = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+    const updatedProduct = await updateProduct(formData)
+    console.log(updatedProduct)
+    onOpenChange(false)
+    onUpdateProduct(updatedProduct!)
+  }
+
+  const fetchProductImages = async (product: Database['public']['Tables']['products']['Row']) => {
+    const images = await getProductImages(product.uuid)
+
+    if (images.length == 0) {
+      setIsImageDialogOpen(true)
+    } else {
+      setShowProductImages(true)
+    }
+
+    setProductImages(images)
+  }
+
+  const handleBrandSubmit = async (brandUuid: string, _brandName: string) => {
+    setBrandChange(brandUuid)
+    setIsBrandDialogOpen(false)
   }
 
   return (
@@ -181,9 +300,10 @@ export function ProductEditDialog({
         <DialogHeader>
           <DialogTitle>Edit Product</DialogTitle>
         </DialogHeader>
-        <form action={updateProduct} className="space-y-3">
+        <form onSubmit={handleUpdateProduct} className="space-y-3">
           <input type="hidden" name="id" value={product.uuid} />
-          
+          <input type="hidden" name="productBefore" value={JSON.stringify(product)} />
+
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-sm font-medium">Name</label>
@@ -224,7 +344,12 @@ export function ProductEditDialog({
 
           <div className="space-y-1">
             <label className="text-sm font-medium">Brand UUID</label>
-            <Input name="brand_uuid" defaultValue={product.brand_uuid || ''} placeholder="Brand UUID" />
+            <div className="border rounded-md p-2 flex items-center justify-between">
+              {product.brands?.brand_name || ''}
+              <Button type="button" size="sm" variant="outline" onClick={() => setIsBrandDialogOpen(true)/* setIsImageDialogOpen(true) */}>
+                Change Brand
+              </Button>
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -233,19 +358,19 @@ export function ProductEditDialog({
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">Thumbnail:</span>
-                {thumbnailUrl && (
-                  <img src={thumbnailUrl} alt="Thumbnail" className="w-16 h-16 object-cover rounded" />
+                {product.thumbnail_url && (
+                  <img src={product.thumbnail_url} alt="Thumbnail" className="w-16 h-16 object-cover rounded" />
                 )}
-                <Button type="button" size="sm" variant="outline" onClick={() => setIsImageDialogOpen(true)}>
-                  {thumbnailUrl ? 'Change' : 'Upload'} Thumbnail
+                <Button type="button" size="sm" variant="outline" onClick={() => fetchProductImages(product)/* setIsImageDialogOpen(true) */}>
+                  {product.thumbnail_url ? 'Change' : 'Upload'} Thumbnail
                 </Button>
               </div>
               
               <div className="space-y-2">
-                <span className="text-sm text-muted-foreground">Gallery Images:</span>
-                {imagesUrl.length > 0 && (
+                <span className="text-sm text-muted-foreground">Product Images:</span>
+                {productImages.length > 0 && (
                   <div className="flex gap-2 flex-wrap">
-                    {imagesUrl.map((url, idx) => (
+                    {productImages.map((url, idx) => (
                       <img key={idx} src={url} alt={`Gallery ${idx}`} className="w-16 h-16 object-cover rounded" />
                     ))}
                   </div>
@@ -255,8 +380,9 @@ export function ProductEditDialog({
                 </Button>
               </div>
             </div>
-
-            <input type="hidden" name="thumbnail_url" value={thumbnailUrl} />
+              
+            <input type="hidden" name="brand_uuid" value={brandChange || product.brand_uuid || ''} />
+            <input type="hidden" name="thumbnail_url" value={thumbnailUrl?String(thumbnailUrl):''} />
             <input type="hidden" name="images_url" value={JSON.stringify(imagesUrl)} />
           </div>
 
@@ -268,11 +394,117 @@ export function ProductEditDialog({
           </DialogFooter>
         </form>
 
+        <BrandDialog
+          open={isBrandDialogOpen}
+          onOpenChange={setIsBrandDialogOpen}
+          onSelect={handleBrandSubmit}
+        />
+
         <ImageUploadDialog
           open={isImageDialogOpen}
           onOpenChange={setIsImageDialogOpen}
           onUpload={handleImageUpload}
         />
+
+        <ThumbnailDialog
+          open={showProductImages}
+          onOpenChange={setShowProductImages}
+          onSelect={handleThumbnailSubmit}
+          productImages={productImages}
+        />
+
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ThumbnailDialog({
+  open,
+  onOpenChange,
+  onSelect,
+  productImages,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSelect: (file: string) => void
+  productImages: string[]
+}) {
+  const [imageUrl, setImageUrl] = useState('')
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+  const [previewUrls, setPreviewUrls] = useState<string[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
+  
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+    setSelectedFiles(files)
+    
+    const readers = files.map(file => {
+      return new Promise<string>((resolve) => {
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          resolve(reader.result as string)
+        }
+        reader.readAsDataURL(file)
+      })
+    })
+
+    Promise.all(readers).then(urls => {
+      setPreviewUrls(urls)
+    })
+  }
+
+  const fetchThumbnailFromURL = async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    if (selected) {
+      try {
+        onSelect(selected)
+      } catch (error) {
+        console.error('Error fetching image:', error)
+      }
+    }
+    
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Upload Image</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={fetchThumbnailFromURL} className="space-y-4">
+
+          {productImages.length > 0 && (
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Preview</label>
+              <div 
+                className="flex gap-2 flex-wrap"
+                onClick={() => console.log('click')}
+              >
+                {productImages.map((url, idx) => (
+                  <img 
+                    onClick={() => {setSelected(url)}} 
+                    key={idx} 
+                    src={url} 
+                    alt={`Preview ${idx}`} 
+                    className={`w-32 h-32 object-cover rounded border 
+                                ${productImages.length > 0 ? 'cursor-pointer' : ''}
+                                ${selected === url ? 'border-primary' : ''}`
+                              } 
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline">Cancel</Button>
+            </DialogClose>
+            <Button disabled={!selected} type="submit">Change Thumbnail</Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )
@@ -336,43 +568,10 @@ function ImageUploadDialog({
           <DialogTitle>Upload Image</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleProductImageSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <label className="text-sm font-medium">Image Type</label>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant={uploadType === 'thumbnail' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setUploadType('thumbnail')}
-              >
-                Thumbnail
-              </Button>
-              <Button
-                type="button"
-                variant={uploadType === 'gallery' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setUploadType('gallery')}
-              >
-                Gallery
-              </Button>
-            </div>
-          </div>
 
           <div className="space-y-2">
             <label className="text-sm font-medium">Upload Method</label>
             <div className="flex gap-2">
-              <Button
-                type="button"
-                variant={uploadMethod === 'url' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => {
-                  setUploadMethod('url')
-                  setSelectedFiles([])
-                  setPreviewUrls([])
-                }}
-              >
-                URL
-              </Button>
               <Button
                 type="button"
                 variant={uploadMethod === 'file' ? 'default' : 'outline'}
@@ -438,6 +637,387 @@ function ImageUploadDialog({
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function BrandDialog({
+  open,
+  onOpenChange,
+  onSelect,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSelect: (uuid: string, name: string) => void
+}) {
+  const [brands, setBrands] = useState<Database['public']['Tables']['brands']['Row'][] | null>([])
+  const [brandsLinks, setBrandsLinks] = useState<Database['public']['Tables']['brand_categories']['Row'][] | null>([])
+  const [selectedBrand, setSelectedBrand] = useState<string | null>(null)
+  
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const result = await fetchBrands()
+        const brandsData = [...(result?.data || [])]
+        const linksData = [...(result?.links || [])]
+        setBrands(brandsData ? brandsData.map((brand) => brand as Database['public']['Tables']['brands']['Row']) : [])
+        setBrandsLinks(linksData ? linksData.map((link) => link as Database['public']['Tables']['brand_categories']['Row']) : [])
+      } catch (error) {
+        console.error(error)
+      }
+    }
+    fetchData()
+  }, [])
+
+  const submitProductBrand = async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    if (selectedBrand) {
+      try {
+        const brand = brands?.find(b => b.uuid === selectedBrand)
+        onSelect(selectedBrand, brand?.brand_name || '')
+      } catch (error) {
+        console.error('Error fetching image:', error)
+      }
+    }
+    
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Change Brand</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={submitProductBrand} className="space-y-4">
+
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">
+              Link Brands ({selectedBrand?.length || 0} selected)
+            </label>
+            {brands?.length === 0 ? (
+              <p className="text-xs text-muted-foreground mt-1">No brands exist yet.</p>
+            ) : (
+              <div className="mt-1 max-h-36 overflow-y-auto border rounded-md p-2 grid grid-cols-2 gap-1">
+                {brands?.map((b) => (
+                  <label key={b.slug} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-muted/50 rounded px-1 py-0.5">
+                    <input
+                      type="checkbox"
+                      checked={selectedBrand?.includes(b.uuid)}
+                      onChange={() => setSelectedBrand(b.uuid)}
+                      className="rounded"
+                    />
+                    {b.brand_name}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline">Cancel</Button>
+            </DialogClose>
+            <Button disabled={!selectedBrand} type="submit">Change Thumbnail</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function normalizeSpecSchema(raw: unknown): SpecNode[] {
+  if (!raw) return []
+  if (Array.isArray(raw)) return raw as SpecNode[]
+  const obj = raw as Record<string, unknown>
+  if (!Array.isArray(obj.attribute_groups)) return []
+  return (obj.attribute_groups as Array<{
+    group_name?: string
+    attributes?: Array<{ key: string; type: string; label: string; required?: boolean; options?: string[] }>
+  }>).map(g => ({
+    key: (g.group_name ?? 'group').toLowerCase().replace(/\s+/g, '_'),
+    label: g.group_name ?? 'Group',
+    type: 'group' as const,
+    required: false,
+    children: (g.attributes ?? []).map(a => ({
+      key: a.key,
+      label: a.label || a.key,
+      type: (['text', 'number', 'boolean'].includes(a.type)
+        ? a.type
+        : ['dropdown', 'select', 'multi_select'].includes(a.type)
+        ? 'select'
+        : 'text') as SpecNode['type'],
+      required: a.required ?? false,
+      options: a.options,
+    })),
+  }))
+}
+
+function AddProductDialog({
+  categoryUuid,
+  onCreated,
+}: {
+  categoryUuid: string | undefined
+  onCreated: (product: Database['public']['Tables']['products']['Row']) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const [name, setName] = useState('')
+  const [slug, setSlug] = useState('')
+  const [sku, setSku] = useState('')
+  const [basePrice, setBasePrice] = useState('')
+  const [discountPrice, setDiscountPrice] = useState('')
+  const [currencyText, setCurrencyText] = useState('₮')
+  const [stockQty, setStockQty] = useState('0')
+
+  const [brandUuid, setBrandUuid] = useState<string | null>(null)
+  const [brandName, setBrandName] = useState<string | null>(null)
+  const [isBrandDialogOpen, setIsBrandDialogOpen] = useState(false)
+
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+  const [previewUrls, setPreviewUrls] = useState<string[]>([])
+  const [thumbnailIndex, setThumbnailIndex] = useState<number | null>(null)
+
+  const [specs, setSpecs] = useState<Record<string, unknown>>({})
+  const [specSchema, setSpecSchema] = useState<SpecNode[]>([])
+  const [specErrors, setSpecErrors] = useState<Record<string, string>>({})
+
+  const [tags, setTags] = useState<string[]>([])
+  const [tagInput, setTagInput] = useState('')
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  const toSlug = (n: string) =>
+    n.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
+
+  const handleNameChange = (val: string) => {
+    setName(val)
+    setSlug(prev => (prev === toSlug(name) ? toSlug(val) : prev))
+  }
+
+  const resetForm = () => {
+    setName(''); setSlug(''); setSku(''); setBasePrice(''); setDiscountPrice('')
+    setCurrencyText('₮'); setStockQty('0')
+    setBrandUuid(null); setBrandName(null)
+    previewUrls.forEach(u => URL.revokeObjectURL(u))
+    setSelectedFiles([]); setPreviewUrls([]); setThumbnailIndex(null)
+    setSpecs({}); setSpecSchema([]); setSpecErrors({})
+    setTags([]); setTagInput(''); setSubmitError(null)
+  }
+
+  useEffect(() => {
+    if (!open || !categoryUuid) return
+    fetchCategoryLineageSpecs(categoryUuid).then(ancestors => {
+      const merged = mergeSpecSchemas(ancestors.map(a => normalizeSpecSchema(a.spec_schema)))
+      setSpecSchema(merged)
+      setSpecs({})
+    })
+  }, [open, categoryUuid])
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+    previewUrls.forEach(u => URL.revokeObjectURL(u))
+    setSelectedFiles(files)
+    setPreviewUrls(files.map(f => URL.createObjectURL(f)))
+    setThumbnailIndex(null)
+  }
+
+  const addTag = (val: string) => {
+    const t = val.trim().toLowerCase()
+    if (t) setTags(prev => prev.includes(t) ? prev : [...prev, t])
+    setTagInput('')
+  }
+
+  const handleTagKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(tagInput) }
+    else if (e.key === 'Backspace' && !tagInput) setTags(prev => prev.slice(0, -1))
+  }
+
+  const handleBrandSelect = (uuid: string, bName: string) => {
+    setBrandUuid(uuid)
+    setBrandName(bName)
+    setIsBrandDialogOpen(false)
+  }
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const errors = validateSpecs(specSchema, specs)
+    if (Object.keys(errors).length > 0) { setSpecErrors(errors); return }
+
+    const fd = new FormData()
+    fd.set('name', name)
+    fd.set('slug', slug)
+    if (sku) fd.set('sku', sku)
+    fd.set('base_price', basePrice)
+    if (discountPrice) fd.set('discount_price', discountPrice)
+    if (currencyText) fd.set('currency_text', currencyText)
+    fd.set('stock_quantity', stockQty)
+    if (brandUuid) fd.set('brand_uuid', brandUuid)
+    if (categoryUuid) fd.set('category_uuid', categoryUuid)
+    fd.set('tags', JSON.stringify(tags))
+    fd.set('specs', JSON.stringify(specs))
+    if (thumbnailIndex !== null) fd.set('thumbnail_index', String(thumbnailIndex))
+    selectedFiles.forEach(f => fd.append('images', f))
+
+    setIsLoading(true)
+    setSubmitError(null)
+    try {
+      const product = await createProduct(fd)
+      onCreated(product as Database['public']['Tables']['products']['Row'])
+      setOpen(false)
+      resetForm()
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to create product')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm() }}>
+        <DialogTrigger asChild>
+          <Button size="sm">+ Add Product</Button>
+        </DialogTrigger>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Create Product</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-5">
+
+            <div className="space-y-3">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Basic Info</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Name *</label>
+                  <Input value={name} onChange={e => handleNameChange(e.target.value)} placeholder="Product name" required />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Slug *</label>
+                  <Input value={slug} onChange={e => setSlug(e.target.value)} placeholder="product-slug" required />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">SKU</label>
+                  <Input value={sku} onChange={e => setSku(e.target.value)} placeholder="SKU-001" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Stock</label>
+                  <Input value={stockQty} onChange={e => setStockQty(e.target.value)} type="number" min="0" />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Base Price *</label>
+                  <Input value={basePrice} onChange={e => setBasePrice(e.target.value)} type="number" step="0.01" min="0" required />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Discount Price</label>
+                  <Input value={discountPrice} onChange={e => setDiscountPrice(e.target.value)} type="number" step="0.01" min="0" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Currency</label>
+                  <Input value={currencyText} onChange={e => setCurrencyText(e.target.value)} placeholder="₮" />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                Brand <span className="font-normal normal-case opacity-60">(optional)</span>
+              </p>
+              <div className="flex items-center gap-2 border rounded-md px-3 py-2">
+                <span className="text-sm flex-1 text-muted-foreground">{brandName ?? 'No brand selected'}</span>
+                <Button type="button" size="sm" variant="outline" onClick={() => setIsBrandDialogOpen(true)}>
+                  {brandUuid ? 'Change' : 'Select'} Brand
+                </Button>
+                {brandUuid && (
+                  <Button type="button" size="icon" variant="ghost" className="h-7 w-7"
+                    onClick={() => { setBrandUuid(null); setBrandName(null) }}>✕</Button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                Images <span className="font-normal normal-case opacity-60">(optional — click to set thumbnail)</span>
+              </p>
+              <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFileSelect} />
+              <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                {selectedFiles.length > 0 ? `${selectedFiles.length} file(s) selected — Change` : 'Upload Images'}
+              </Button>
+              {previewUrls.length > 0 && (
+                <div className="flex gap-2 flex-wrap mt-1">
+                  {previewUrls.map((url, idx) => (
+                    <div key={idx} className="relative cursor-pointer"
+                      onClick={() => setThumbnailIndex(idx === thumbnailIndex ? null : idx)}>
+                      <img src={url} alt={`Preview ${idx}`}
+                        className={`w-20 h-20 object-cover rounded border-2 transition-colors ${
+                          thumbnailIndex === idx ? 'border-primary' : 'border-border'
+                        }`} />
+                      {thumbnailIndex === idx && (
+                        <span className="absolute bottom-0 inset-x-0 bg-primary/80 text-primary-foreground text-[9px] text-center py-0.5 rounded-b">
+                          Thumbnail
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {specSchema.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Specifications</p>
+                <SpecFieldsEditor schema={specSchema} value={specs} onChange={setSpecs} errors={specErrors} />
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Tags *</p>
+              <div
+                className="flex flex-wrap gap-1 min-h-[36px] border rounded-md px-2 py-1.5 focus-within:ring-1 focus-within:ring-ring cursor-text"
+                onClick={() => document.getElementById('add-product-tag-input')?.focus()}
+              >
+                {tags.map(tag => (
+                  <span key={tag} className="flex items-center gap-1 bg-secondary text-secondary-foreground text-xs px-2 py-0.5 rounded-full">
+                    {tag}
+                    <button type="button" className="leading-none hover:text-destructive"
+                      onClick={e => { e.stopPropagation(); setTags(prev => prev.filter(t => t !== tag)) }}>×</button>
+                  </span>
+                ))}
+                <input
+                  id="add-product-tag-input"
+                  className="flex-1 min-w-[100px] bg-transparent text-sm outline-none"
+                  value={tagInput}
+                  onChange={e => setTagInput(e.target.value)}
+                  onKeyDown={handleTagKeyDown}
+                  onBlur={() => { if (tagInput.trim()) addTag(tagInput) }}
+                  placeholder={tags.length === 0 ? 'Type and press Enter or comma…' : ''}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">Contributes to search_vector — required for full-text search</p>
+            </div>
+
+            {submitError && (
+              <p className="text-sm text-destructive rounded-md bg-destructive/10 px-3 py-2">{submitError}</p>
+            )}
+
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" onClick={resetForm}>Cancel</Button>
+              </DialogClose>
+              <Button type="submit" disabled={isLoading}>
+                {isLoading ? 'Creating…' : 'Create Product'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <BrandDialog open={isBrandDialogOpen} onOpenChange={setIsBrandDialogOpen} onSelect={handleBrandSelect} />
+    </>
   )
 }
 
