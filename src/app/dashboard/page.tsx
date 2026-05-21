@@ -64,7 +64,7 @@ export default function DashboardPage() {
         {activeTab === "categories" && <CategoriesSection />}
         {activeTab === "brands" && <BrandsSection />}
         {activeTab === "catalogue" && <CatalogueTreeSection onSelectCategory={handleCategorySelect} />}
-        {activeTab === "products" && <ProductsSection selectedCategory={selectedCategory || undefined} />}
+        {activeTab === "products" && <ProductsSection selectedCategory={selectedCategory || undefined} onCategoryChange={setSelectedCategory} />}
         {activeTab === "orders" && <OrdersSection />}
         {activeTab === "order-items" && <OrderItemsSection />}
       </main>

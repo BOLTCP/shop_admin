@@ -10,13 +10,29 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
-import { ChevronUp, ChevronDown } from "lucide-react"
+import { ChevronUp, ChevronDown, Search, X } from "lucide-react"
 import { createProduct, updateProduct, deleteProduct, fetchProducts, createProductImage, getProductImages, selectThumbnail, fetchBrands, fetchCategoryLineageSpecs } from "../actions"
+import { createClient } from "@/lib/supabase/client"
 import { Database } from "@/types/supabase"
 import { SpecFieldsEditor, mergeSpecSchemas, validateSpecs } from "./spec-fields-editor"
 import { type SpecNode } from "./spec-schema-builder"
 
-export function ProductsSection({ selectedCategory }: { selectedCategory: string | undefined }) {
+interface CategorySearchItem {
+  uuid: string
+  cat_name: string | null
+  slug: string | null
+  path: string | null
+  path_string: string | null
+  level: number | null
+}
+
+export function ProductsSection({
+  selectedCategory,
+  onCategoryChange,
+}: {
+  selectedCategory: string | undefined
+  onCategoryChange?: (uuid: string) => void
+}) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [recievedCategory, setRecievedCategory] = useState<Database['public']['Tables']['categories']['Row'] | null>(null)
@@ -26,16 +42,68 @@ export function ProductsSection({ selectedCategory }: { selectedCategory: string
   const [products, setProducts] = useState<Database['public']['Tables']['products']['Row'][] | null>(null)
   const [refetchProduct, setRefetchProduct] = useState<Database['public']['Tables']['products']['Row'] | null>(null)
 
+  const [effectiveCategory, setEffectiveCategory] = useState<string | undefined>(selectedCategory)
+  const [allCategories, setAllCategories] = useState<CategorySearchItem[]>([])
+  const [catSearchQuery, setCatSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<CategorySearchItem[]>([])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setEffectiveCategory(selectedCategory)
+  }, [selectedCategory])
+
+  useEffect(() => {
+    const supabase = createClient()
+    supabase
+      .from('categories')
+      .select('uuid, cat_name, slug, path, path_string, level')
+      .order('path')
+      .then(({ data }) => {
+        if (data) setAllCategories(data as CategorySearchItem[])
+      })
+  }, [])
+
+  useEffect(() => {
+    const q = catSearchQuery.trim().toLowerCase()
+    if (!q) { setSearchResults([]); return }
+    setSearchResults(
+      allCategories
+        .filter(c =>
+          c.cat_name?.toLowerCase().includes(q) ||
+          c.slug?.toLowerCase().includes(q)
+        )
+        .slice(0, 12)
+    )
+  }, [catSearchQuery, allCategories])
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSearchOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const handleSelectCategory = (uuid: string) => {
+    setEffectiveCategory(uuid)
+    onCategoryChange?.(uuid)
+    setCatSearchQuery('')
+    setSearchOpen(false)
+  }
+
   useEffect(() => {
     const categoryProducts = async () => {
-      const result = await fetchProducts(selectedCategory);
+      const result = await fetchProducts(effectiveCategory);
       const productsData = [...(result.catProducts?.data || [])];
       const categoryData = result.category?.data ? [result.category.data] : [];
       setRecievedCategory(categoryData.length > 0 ? categoryData[0] as Database['public']['Tables']['categories']['Row'] : null)
       setProducts(productsData.map((product) => product as Database['public']['Tables']['products']['Row']))
     };
     categoryProducts();
-  }, [selectedCategory]);
+  }, [effectiveCategory]);
 
   useEffect(() => {
     if (refetchProduct) {
@@ -77,7 +145,7 @@ export function ProductsSection({ selectedCategory }: { selectedCategory: string
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Products: {recievedCategory && `(${recievedCategory.cat_name})`}</CardTitle>
         <AddProductDialog
-          categoryUuid={selectedCategory}
+          categoryUuid={effectiveCategory}
           onCreated={(product) =>
             setProducts(prev => [...(prev || []), product as Database['public']['Tables']['products']['Row']])
           }
@@ -96,6 +164,81 @@ export function ProductsSection({ selectedCategory }: { selectedCategory: string
         )}
       </CardHeader>
       <CardContent>
+        <div className="mb-4 relative" ref={searchRef}>
+          <div className="relative">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+            <Input
+              className="pl-8 pr-8"
+              placeholder="Search categories…"
+              value={catSearchQuery}
+              onChange={e => { setCatSearchQuery(e.target.value); setSearchOpen(true) }}
+              onFocus={() => { if (catSearchQuery.trim()) setSearchOpen(true) }}
+            />
+            {catSearchQuery && (
+              <button
+                type="button"
+                onClick={() => { setCatSearchQuery(''); setSearchOpen(false) }}
+                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          {searchOpen && searchResults.length > 0 && (
+            <div className="absolute top-full left-0 right-0 z-50 mt-1 bg-background border rounded-lg shadow-lg max-h-80 overflow-y-auto">
+              {searchResults.map(cat => {
+                const parentPath = cat.path?.includes('.')
+                  ? cat.path.split('.').slice(0, -1).join('.')
+                  : null
+                const parent = parentPath
+                  ? allCategories.find(c => c.path === parentPath)
+                  : null
+                const descendants = allCategories.filter(
+                  c => c.path?.startsWith(cat.path + '.')
+                )
+                return (
+                  <div
+                    key={cat.uuid}
+                    className="px-3 py-2.5 hover:bg-muted/50 cursor-pointer border-b last:border-b-0"
+                    onClick={() => handleSelectCategory(cat.uuid)}
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-sm">{cat.cat_name}</span>
+                      {parent && (
+                        <span className="text-[11px] text-muted-foreground">
+                          ↳ {parent.cat_name}
+                        </span>
+                      )}
+                    </div>
+                    {descendants.length > 0 && (
+                      <div
+                        className="flex gap-1 mt-1.5 overflow-x-auto pb-0.5"
+                        style={{ scrollbarWidth: 'none' }}
+                        onClick={e => e.stopPropagation()}
+                      >
+                        {descendants.map(d => (
+                          <button
+                            key={d.uuid}
+                            type="button"
+                            onClick={e => { e.stopPropagation(); handleSelectCategory(d.uuid) }}
+                            className="shrink-0 text-[11px] bg-secondary text-secondary-foreground px-2 py-0.5 rounded-full border border-border hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors whitespace-nowrap"
+                          >
+                            {d.cat_name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {searchOpen && catSearchQuery.trim() && searchResults.length === 0 && (
+            <div className="absolute top-full left-0 right-0 z-50 mt-1 bg-background border rounded-lg shadow-sm px-3 py-2.5 text-sm text-muted-foreground">
+              No categories found
+            </div>
+          )}
+        </div>
         <Table>
           <TableHeader>
             <TableRow>
@@ -153,7 +296,7 @@ export function ProductsSection({ selectedCategory }: { selectedCategory: string
                   <TableCell>{product.discount_price}</TableCell>
                   <TableCell>{product.currency_text}</TableCell>
                   <TableCell>{product.stock_quantity}</TableCell>
-                  <TableCell>{product.brands?.brand_name ?? 'Null'}</TableCell>
+                  <TableCell>{product.brands?.brand_name ?? '*'}</TableCell>
                   <TableCell>{product.slug}</TableCell>
                   <TableCell>
                     {product.thumbnail_url ? (
@@ -212,7 +355,7 @@ export function ProductEditDialog({
   const [productImages, setProductImages] = useState<any[]>([])
   const [thumbnail, setThumbnail] = useState<any>(null)
   const [showProductImages, setShowProductImages] = useState(false)
-  const [thumbnailUrl, setThumbnailUrl] = useState<any[]>([])
+  const [thumbnailUrl, setThumbnailUrl] = useState<any>()
   const [imagesUrl, setImagesUrl] = useState<string[]>(product?.images_url || [])
   const [brandChange, setBrandChange] = useState<string | null>(null)
 
@@ -243,11 +386,11 @@ export function ProductEditDialog({
     }
     
     const result = await createProductImage(formData)
-    
     if (type === 'thumbnail') {
       setThumbnailUrl([])
     } else {
       setImagesUrl([...imagesUrl, result.imageUrl])
+      setProductImages([...productImages, result.imageUrl])
     }
   }
 
@@ -261,13 +404,13 @@ export function ProductEditDialog({
     }
     
     const result = await selectThumbnail(formData)
-    console.log(result, 'here here listen thy')
-    
-    if (result) {
-      setThumbnailUrl([])
+
+    if (result.status == true && result.product) {
+      setThumbnailUrl(file)
+      onUpdateProduct(result.product)
     }
   }
-console.log
+
   const handleUpdateProduct = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const formData = new FormData(e.currentTarget)
@@ -290,7 +433,7 @@ console.log
   }
 
   const handleBrandSubmit = async (brandUuid: string, _brandName: string) => {
-    setBrandChange(brandUuid)
+    setBrandChange(brandUuid ?? '')
     setIsBrandDialogOpen(false)
   }
 
@@ -381,7 +524,8 @@ console.log
               </div>
             </div>
               
-            <input type="hidden" name="brand_uuid" value={brandChange || product.brand_uuid || ''} />
+            <input type="hidden" name="brand_uuidChange" value={brandChange || ''} />  
+            <input type="hidden" name="brand_uuid" value={product.brand_uuid || ''} />
             <input type="hidden" name="thumbnail_url" value={thumbnailUrl?String(thumbnailUrl):''} />
             <input type="hidden" name="images_url" value={JSON.stringify(imagesUrl)} />
           </div>
@@ -398,6 +542,7 @@ console.log
           open={isBrandDialogOpen}
           onOpenChange={setIsBrandDialogOpen}
           onSelect={handleBrandSubmit}
+          createProductEdgeCase={false}
         />
 
         <ImageUploadDialog
@@ -644,15 +789,18 @@ function BrandDialog({
   open,
   onOpenChange,
   onSelect,
+  createProductEdgeCase,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSelect: (uuid: string, name: string) => void
+  createProductEdgeCase: boolean
 }) {
   const [brands, setBrands] = useState<Database['public']['Tables']['brands']['Row'][] | null>([])
   const [brandsLinks, setBrandsLinks] = useState<Database['public']['Tables']['brand_categories']['Row'][] | null>([])
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null)
-  
+  const [removeClicked, setRemoveClicked] = useState<boolean>(false)
+
   useEffect(() => {
     const fetchData = async () => {
       try {
@@ -670,7 +818,7 @@ function BrandDialog({
 
   const submitProductBrand = async (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (selectedBrand) {
       try {
         const brand = brands?.find(b => b.uuid === selectedBrand)
@@ -678,6 +826,8 @@ function BrandDialog({
       } catch (error) {
         console.error('Error fetching image:', error)
       }
+    } else {
+      onSelect('', '')
     }
     
     onOpenChange(false)
@@ -687,29 +837,38 @@ function BrandDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Change Brand</DialogTitle>
+          <DialogTitle>{createProductEdgeCase ? 'Select a brand' : 'Change Brand'}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submitProductBrand} className="space-y-4">
 
           <div>
             <label className="text-xs font-medium text-muted-foreground">
-              Link Brands ({selectedBrand?.length || 0} selected)
+              Link Brands ({selectedBrand ? 1 : 0} selected)
             </label>
             {brands?.length === 0 ? (
               <p className="text-xs text-muted-foreground mt-1">No brands exist yet.</p>
             ) : (
               <div className="mt-1 max-h-36 overflow-y-auto border rounded-md p-2 grid grid-cols-2 gap-1">
                 {brands?.map((b) => (
-                  <label key={b.slug} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-muted/50 rounded px-1 py-0.5">
+                  <label key={b.uuid} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-muted/50 rounded px-1 py-0.5">
                     <input
                       type="checkbox"
-                      checked={selectedBrand?.includes(b.uuid)}
-                      onChange={() => setSelectedBrand(b.uuid)}
+                      disabled={removeClicked}
+                      checked={selectedBrand === b.uuid}
+                      onChange={() => setSelectedBrand(prev => prev === b.uuid ? null : b.uuid)}
                       className="rounded"
                     />
                     {b.brand_name}
                   </label>
                 ))}
+                <label key={'RemoveKey'} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-muted/50 rounded px-1 py-0.5">
+                  <input
+                    type="checkbox"
+                    onChange={() => {setSelectedBrand(null); setRemoveClicked(!removeClicked)}}
+                    className="rounded"
+                  />
+                  Remove Brand
+                </label>
               </div>
             )}
           </div>
@@ -718,12 +877,32 @@ function BrandDialog({
             <DialogClose asChild>
               <Button variant="outline">Cancel</Button>
             </DialogClose>
-            <Button disabled={!selectedBrand} type="submit">Change Thumbnail</Button>
+            <Button type="submit">Ok</Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   )
+}
+
+function buildDescriptionPreview(
+  schema: SpecNode[],
+  specs: Record<string, unknown>,
+  prefix = ''
+): string {
+  const parts: string[] = []
+  for (const node of schema) {
+    const fullKey = prefix ? `${prefix}.${node.key}` : node.key
+    if (node.type === 'group' && node.children?.length) {
+      const child = buildDescriptionPreview(node.children, specs, fullKey)
+      if (child) parts.push(child)
+    } else {
+      const val = specs[fullKey]
+      if (val === undefined || val === null || val === '' || val === false) continue
+      parts.push(val === true ? `${node.label}: ✓` : `${node.label}: ${val}`)
+    }
+  }
+  return parts.join(' • ')
 }
 
 function normalizeSpecSchema(raw: unknown): SpecNode[] {
@@ -769,7 +948,7 @@ function AddProductDialog({
   const [sku, setSku] = useState('')
   const [basePrice, setBasePrice] = useState('')
   const [discountPrice, setDiscountPrice] = useState('')
-  const [currencyText, setCurrencyText] = useState('₮')
+  const [currencyText, setCurrencyText] = useState('')
   const [stockQty, setStockQty] = useState('0')
 
   const [brandUuid, setBrandUuid] = useState<string | null>(null)
@@ -781,7 +960,7 @@ function AddProductDialog({
   const [thumbnailIndex, setThumbnailIndex] = useState<number | null>(null)
 
   const [specs, setSpecs] = useState<Record<string, unknown>>({})
-  const [specSchema, setSpecSchema] = useState<SpecNode[]>([])
+  const [inheritedSchema, setInheritedSchema] = useState<SpecNode[]>([])
   const [specErrors, setSpecErrors] = useState<Record<string, string>>({})
 
   const [tags, setTags] = useState<string[]>([])
@@ -798,11 +977,11 @@ function AddProductDialog({
 
   const resetForm = () => {
     setName(''); setSlug(''); setSku(''); setBasePrice(''); setDiscountPrice('')
-    setCurrencyText('₮'); setStockQty('0')
+    setCurrencyText(''); setStockQty('0')
     setBrandUuid(null); setBrandName(null)
     previewUrls.forEach(u => URL.revokeObjectURL(u))
     setSelectedFiles([]); setPreviewUrls([]); setThumbnailIndex(null)
-    setSpecs({}); setSpecSchema([]); setSpecErrors({})
+    setSpecs({}); setInheritedSchema([]); setSpecErrors({})
     setTags([]); setTagInput(''); setSubmitError(null)
   }
 
@@ -810,10 +989,12 @@ function AddProductDialog({
     if (!open || !categoryUuid) return
     fetchCategoryLineageSpecs(categoryUuid).then(ancestors => {
       const merged = mergeSpecSchemas(ancestors.map(a => normalizeSpecSchema(a.spec_schema)))
-      setSpecSchema(merged)
+      setInheritedSchema(merged)
       setSpecs({})
     })
   }, [open, categoryUuid])
+
+  const descriptionPreview = buildDescriptionPreview(inheritedSchema, specs)
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || [])
@@ -842,7 +1023,7 @@ function AddProductDialog({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    const errors = validateSpecs(specSchema, specs)
+    const errors = validateSpecs(inheritedSchema, specs)
     if (Object.keys(errors).length > 0) { setSpecErrors(errors); return }
 
     const fd = new FormData()
@@ -919,7 +1100,7 @@ function AddProductDialog({
                 </div>
                 <div className="space-y-1">
                   <label className="text-sm font-medium">Currency</label>
-                  <Input value={currencyText} onChange={e => setCurrencyText(e.target.value)} placeholder="₮" />
+                  <Input value={currencyText} onChange={e => setCurrencyText(e.target.value)} placeholder="" />
                 </div>
               </div>
             </div>
@@ -968,10 +1149,16 @@ function AddProductDialog({
               )}
             </div>
 
-            {specSchema.length > 0 && (
+            {inheritedSchema.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Specifications</p>
-                <SpecFieldsEditor schema={specSchema} value={specs} onChange={setSpecs} errors={specErrors} />
+                <SpecFieldsEditor schema={inheritedSchema} value={specs} onChange={setSpecs} errors={specErrors} />
+                {descriptionPreview && (
+                  <div className="mt-2 rounded-md border border-dashed border-muted-foreground/30 bg-muted/30 px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">Description preview</p>
+                    <p className="text-xs text-foreground/80 leading-relaxed">{descriptionPreview}</p>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1016,7 +1203,7 @@ function AddProductDialog({
           </form>
         </DialogContent>
       </Dialog>
-      <BrandDialog open={isBrandDialogOpen} onOpenChange={setIsBrandDialogOpen} onSelect={handleBrandSelect} />
+      <BrandDialog open={isBrandDialogOpen} onOpenChange={setIsBrandDialogOpen} onSelect={handleBrandSelect} createProductEdgeCase={true} />
     </>
   )
 }

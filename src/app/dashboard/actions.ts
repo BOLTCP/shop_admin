@@ -56,6 +56,44 @@ export async function fetchCategoryLineageSpecs(categoryUuid: string) {
   return ancestors || []
 }
 
+type SpecNodeLike = {
+  key: string
+  label: string
+  type: string
+  required: boolean
+  options?: string[]
+  children?: SpecNodeLike[]
+}
+
+function normalizeSchemaForServer(raw: unknown): SpecNodeLike[] {
+  if (!raw) return []
+  if (Array.isArray(raw)) return raw as SpecNodeLike[]
+  const obj = raw as Record<string, unknown>
+  if (!Array.isArray(obj.attribute_groups)) return []
+  return (obj.attribute_groups as Array<{ group_name?: string; attributes?: SpecNodeLike[] }>)
+    .flatMap(g => g.attributes ?? [])
+}
+
+function generateDescription(
+  schema: SpecNodeLike[],
+  specs: Record<string, unknown>,
+  prefix = ''
+): string {
+  const parts: string[] = []
+  for (const node of schema) {
+    const fullKey = prefix ? `${prefix}.${node.key}` : node.key
+    if (node.type === 'group' && node.children?.length) {
+      const child = generateDescription(node.children, specs, fullKey)
+      if (child) parts.push(child)
+    } else {
+      const val = specs[fullKey]
+      if (val === undefined || val === null || val === '' || val === false) continue
+      parts.push(val === true ? `${node.label}: ✓` : `${node.label}: ${val}`)
+    }
+  }
+  return parts.join(' • ')
+}
+
 export async function createProduct(formData: FormData) {
   const supabase = await createClient()
 
@@ -66,7 +104,7 @@ export async function createProduct(formData: FormData) {
   const discount_price = formData.get('discount_price')
     ? parseFloat(formData.get('discount_price') as string)
     : null
-  const currency_text = (formData.get('currency_text') as string) || null
+  const currency_text = (formData.get('currency_text') as string) || ''
   const stock_quantity = parseInt(formData.get('stock_quantity') as string) || 0
   const brand_uuid = (formData.get('brand_uuid') as string) || null
   const category_uuid = (formData.get('category_uuid') as string) || null
@@ -75,7 +113,7 @@ export async function createProduct(formData: FormData) {
   const thumbnail_index_raw = formData.get('thumbnail_index') as string | null
 
   const tags: string[] = tags_raw ? JSON.parse(tags_raw) : []
-  const specs = specs_raw ? JSON.parse(specs_raw) : {}
+  const specs: Record<string, unknown> = specs_raw ? JSON.parse(specs_raw) : {}
 
   let category_path: string | null = null
   let category_path_string: string | null = null
@@ -90,6 +128,20 @@ export async function createProduct(formData: FormData) {
     category_path_string = cat?.path_string || null
   }
 
+  // Build description from inherited spec schema + filled specs
+  let description: string | null = null
+  if (category_uuid) {
+    const ancestors = await fetchCategoryLineageSpecs(category_uuid)
+    const mergedSchema = ancestors
+      .flatMap(a => normalizeSchemaForServer(a.spec_schema))
+      .reduce((acc: SpecNodeLike[], node) => {
+        if (!acc.find(n => n.key === node.key)) acc.push(node)
+        return acc
+      }, [])
+    const desc = generateDescription(mergedSchema, specs)
+    if (desc) description = desc
+  }
+
   const productUuid = crypto.randomUUID()
   const imageFiles = formData.getAll('images') as File[]
   const uploadedUrls: string[] = []
@@ -97,7 +149,7 @@ export async function createProduct(formData: FormData) {
   for (const file of imageFiles) {
     if (!file || file.size === 0) continue
     const ext = file.name.split('.').pop() || 'jpg'
-    const filePath = `product/${productUuid}/${Date.now()}-${Math.random().toString(36).slice(7)}.${ext}`
+    const filePath = `products/${productUuid}/${Date.now()}-${Math.random().toString(36).slice(7)}.${ext}`
     const { error: uploadErr } = await supabase.storage
       .from('product_images')
       .upload(filePath, file, { upsert: true })
@@ -130,6 +182,7 @@ export async function createProduct(formData: FormData) {
       category_path: category_path as any,
       category_path_string,
       specs,
+      description,
       tags: tags.length > 0 ? tags : null,
       thumbnail_url: thumbnailUrl,
       images_url: uploadedUrls.length > 0 ? uploadedUrls : null,
@@ -158,7 +211,7 @@ export async function createProductImage(formData: FormData) {
     // If file is provided, upload to Supabase Storage
     const fileExt = imageFile?.name.split('.').pop()
     const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
-    const filePath = `product/${productId}/${fileName}`
+    const filePath = `products/${productId}/${fileName}`
     
     // Upload file to Supabase Storage bucket 'products'
     try {
@@ -257,16 +310,20 @@ export async function selectThumbnail(formData: FormData) {
   const imageFile = formData.get('imageFile') as File | null
   const supabase = await createClient()
 
-  const { data: product } = await supabase
+  try {
+    const { data: product } = await supabase
     .from('products')
     .update({
       thumbnail_url: imageUrl,
     })
     .eq('uuid', productId)
-    .select()
+    .select('*')
     .single()
-  
-  return imageUrl
+
+    return { status: true, product: product }
+  } catch (e) {
+    return { status: false }
+  }
 }
 
 export async function updateProduct(formData: FormData) {
@@ -282,7 +339,8 @@ export async function updateProduct(formData: FormData) {
   const discount_price = formData.get('discount_price') as string | null
   const currency_text = formData.get('currency_text') as string | null
   const stock_quantity = formData.get('stock_quantity') as string
-  const brand_uuid = formData.get('brand_uuid') as string | null
+  const brand_uuid = (formData.get('brand_uuid') as string) || null
+  const brand_uuidChange = (formData.get('brand_uuidChange') as string) || null
 
   // Check if any values changed
   const hasChanges = 
@@ -293,10 +351,11 @@ export async function updateProduct(formData: FormData) {
     (discount_price ? parseFloat(discount_price) : null) !== productBefore.discount_price ||
     currency_text !== productBefore.currency_text ||
     parseInt(stock_quantity) !== productBefore.stock_quantity ||
-    brand_uuid !== productBefore.brand_uuid
+    brand_uuid !== productBefore.brand_uuid ||
+    brand_uuidChange !== brand_uuid
 
-  if (!hasChanges) {
-    return
+    if (!hasChanges) {
+    return 
   }
 
   const { data, error } = await supabase
@@ -309,7 +368,7 @@ export async function updateProduct(formData: FormData) {
       discount_price: discount_price ? parseFloat(discount_price) : null,
       currency_text: currency_text,
       stock_quantity: parseInt(stock_quantity),
-      brand_uuid: brand_uuid,
+      brand_uuid: brand_uuidChange === null || brand_uuidChange !== null ? brand_uuidChange : brand_uuid,
     })
     .eq('uuid', id)
     .select(`
@@ -323,10 +382,9 @@ export async function updateProduct(formData: FormData) {
     .maybeSingle()
 
   if (error) throw new Error(error.message)
-
   revalidatePath('/dashboard')
-  
   return data
+  
 }
 
 export async function deleteProduct(formData: FormData) {
