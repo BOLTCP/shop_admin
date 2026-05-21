@@ -39,6 +39,9 @@ export function ProductsSection({
   const [sortingFns, setSortingFns] = useState<Record<string, 'asc' | 'desc'>>({})
 
   const [categoryFilter, setCategoryFilter] = useState<Database['public']['Tables']['categories']['Row'][] | null>(null)
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [products, setProducts] = useState<Database['public']['Tables']['products']['Row'][] | null>(null)
   const [refetchProduct, setRefetchProduct] = useState<Database['public']['Tables']['products']['Row'] | null>(null)
 
@@ -162,6 +165,45 @@ export function ProductsSection({
             onUpdateProduct={(product) => {setRefetchProduct(product)}}
           />
         )}
+
+        <Dialog open={!!deletingProductId} onOpenChange={open => { if (!open) { setDeletingProductId(null); setDeleteError(null) } }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete Product</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground">
+              This permanently removes the product from the catalogue. This cannot be undone.
+            </p>
+            {deleteError && <p className="text-sm text-destructive">{deleteError}</p>}
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button variant="outline" type="button">Cancel</Button>
+              </DialogClose>
+              <Button
+                variant="destructive"
+                disabled={isDeleting}
+                onClick={async () => {
+                  if (!deletingProductId) return
+                  setIsDeleting(true)
+                  setDeleteError(null)
+                  try {
+                    const fd = new FormData()
+                    fd.append('id', deletingProductId)
+                    await deleteProduct(fd)
+                    setProducts(prev => prev?.filter(p => p.uuid !== deletingProductId) ?? null)
+                    setDeletingProductId(null)
+                  } catch (err) {
+                    setDeleteError(err instanceof Error ? err.message : 'Delete failed')
+                  } finally {
+                    setIsDeleting(false)
+                  }
+                }}
+              >
+                {isDeleting ? 'Deleting…' : 'Delete'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </CardHeader>
       <CardContent>
         <div className="mb-4 relative" ref={searchRef}>
@@ -317,8 +359,8 @@ export function ProductsSection({
                       Edit
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => {
-                      //deleteProduct(product.uuid)
-                      console.log('delete', product.uuid)
+                      setDeletingProductId(product.uuid)
+                      setDeleteError(null)
                     }}>
                       Delete
                     </Button>
@@ -1208,7 +1250,7 @@ function AddProductDialog({
   )
 }
 
-export function ProductDeleteForm({ id }: { id: string }) {
+function ProductDeleteForm({ id }: { id: string }) {
   return (
     <form action={deleteProduct} className="inline">
       <input type="hidden" name="id" value={id} />

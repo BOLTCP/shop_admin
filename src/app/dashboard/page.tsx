@@ -22,12 +22,18 @@ const tabs = [
 type TabKey = (typeof tabs)[number]["key"]
 
 export default function DashboardPage() {
-  const [activeTab, setActiveTab] = useState<TabKey>("products")
+  const [activeTab, setActiveTab] = useState<TabKey>("categories")
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  const [selectedOrder, setSelectedOrder] = useState<string | null>(null)
 
   const handleCategorySelect = (category: string) => {
-    setSelectedCategory(category) 
-    setActiveTab("products") 
+    setSelectedCategory(category)
+    setActiveTab("products")
+  }
+
+  const handleOrderSelect = (orderUuid: string) => {
+    setSelectedOrder(orderUuid)
+    setActiveTab("order-items")
   }
 
   return (
@@ -65,8 +71,8 @@ export default function DashboardPage() {
         {activeTab === "brands" && <BrandsSection />}
         {activeTab === "catalogue" && <CatalogueTreeSection onSelectCategory={handleCategorySelect} />}
         {activeTab === "products" && <ProductsSection selectedCategory={selectedCategory || undefined} onCategoryChange={setSelectedCategory} />}
-        {activeTab === "orders" && <OrdersSection />}
-        {activeTab === "order-items" && <OrderItemsSection />}
+        {activeTab === "orders" && <OrdersSection onSelectOrder={handleOrderSelect} />}
+        {activeTab === "order-items" && <OrderItemsSection selectedOrder={selectedOrder || undefined} />}
       </main>
     </div>
   )

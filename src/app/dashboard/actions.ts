@@ -387,8 +387,203 @@ export async function updateProduct(formData: FormData) {
   
 }
 
+export async function fetchOrders() {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*')
+    .order('created_at', { ascending: true })
+
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function fetchOrdersWithProfiles() {
+  const supabase = await createClient()
+
+  const { data: orders, error: ordersErr } = await supabase
+    .from('orders')
+    .select('*')
+    .order('created_at', { ascending: false })
+
+  if (ordersErr) throw new Error(ordersErr.message)
+  if (!orders || orders.length === 0) return []
+
+  const userUuids = [...new Set(orders.map(o => o.user_uuid))]
+  const { data: profiles } = await supabase
+    .from('profiles')
+    .select('uuid, name, surname, phone_number')
+    .in('uuid', userUuids)
+
+  const profileMap = Object.fromEntries((profiles ?? []).map(p => [p.uuid, p]))
+
+  return orders.map(order => ({
+    ...order,
+    profiles: profileMap[order.user_uuid] ?? null,
+  }))
+}
+
+export async function fetchOrderItemsByOrder(orderUuid: string) {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('order_items')
+    .select(`
+      *,
+      products (
+        name,
+        sku,
+        thumbnail_url
+      )
+    `)
+    .eq('order_uuid', orderUuid)
+    .order('created_at', { ascending: true })
+
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function updateOrderWithAudit({
+  orderUuid,
+  actionType,
+  reason,
+  changes,
+  metadata = {},
+}: {
+  orderUuid: string
+  actionType: string
+  reason: string
+  changes: Record<string, unknown>
+  metadata?: Record<string, unknown>
+}) {
+  const supabase = await createClient()
+
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not authenticated')
+
+  const { data: currentOrder, error: fetchErr } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('uuid', orderUuid)
+    .single()
+
+  if (fetchErr || !currentOrder) throw new Error('Order not found')
+
+  let updatedOrder = currentOrder
+
+  if (Object.keys(changes).length > 0) {
+    const { data: updated, error: updateErr } = await supabase
+      .from('orders')
+      .update(changes)
+      .eq('uuid', orderUuid)
+      .select('*')
+      .single()
+
+    if (updateErr) throw new Error(updateErr.message)
+    updatedOrder = updated!
+  }
+
+  const { error: auditErr } = await supabase
+    .from('order_audit_log')
+    .insert({
+      order_uuid: orderUuid,
+      changed_by: user.id,
+      action_type: actionType,
+      reason,
+      previous_snapshot: currentOrder,
+      new_snapshot: updatedOrder,
+      metadata,
+    })
+
+  if (auditErr) throw new Error(auditErr.message)
+
+  revalidatePath('/dashboard')
+  return updatedOrder
+}
+
+export async function createOrderItemAuditEntry({
+  orderItemUuid,
+  orderUuid,
+  actionType,
+  reason,
+  metadata = {},
+}: {
+  orderItemUuid: string
+  orderUuid: string
+  actionType: string
+  reason: string
+  metadata?: Record<string, unknown>
+}) {
+  const supabase = await createClient()
+
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not authenticated')
+
+  const { data: currentItem, error: fetchErr } = await supabase
+    .from('order_items')
+    .select('*')
+    .eq('uuid', orderItemUuid)
+    .single()
+
+  if (fetchErr || !currentItem) throw new Error('Order item not found')
+
+  const { error } = await supabase
+    .from('order_items_audit_log')
+    .insert({
+      order_item_uuid: orderItemUuid,
+      order_uuid: orderUuid,
+      changed_by: user.id,
+      action_type: actionType,
+      previous_snapshot: currentItem,
+      reason,
+      metadata,
+    })
+
+  if (error) throw new Error(error.message)
+
+  revalidatePath('/dashboard')
+}
+
+export async function fetchOrderAuditLog(orderUuid: string) {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('order_audit_log')
+    .select('*')
+    .eq('order_uuid', orderUuid)
+    .order('created_at', { ascending: false })
+
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function fetchOrderItemAuditLog(orderItemUuid: string) {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('order_items_audit_log')
+    .select('*')
+    .eq('order_item_uuid', orderItemUuid)
+    .order('created_at', { ascending: false })
+
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
 export async function deleteProduct(formData: FormData) {
-  // TODO: implement
+  const id = formData.get('id') as string
+  if (!id) throw new Error('Product UUID required')
+
+  const supabase = await createClient()
+
+  const { error } = await supabase
+    .from('products')
+    .delete()
+    .eq('uuid', id)
+
+  if (error) throw new Error(error.message)
+  revalidatePath('/dashboard')
 }
 
 // ─── Orders ──────────────────────────────────────────────────────────────────
