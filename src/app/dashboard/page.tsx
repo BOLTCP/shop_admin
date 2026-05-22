@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { signOut } from "@/app/auth/signout/route"
 import { ProductsSection } from "./components/products-section"
 import { OrdersSection } from "./components/orders-section"
@@ -9,20 +10,48 @@ import { OrderItemsSection } from "./components/order-items-section"
 import { CategoriesSection } from "./components/categories-section"
 import { BrandsSection } from "./components/brands-section"
 import { CatalogueTreeSection } from "./components/catalogue-tree-section"
+import { ProductReviewsSection } from "./components/product-reviews-section"
+import { StorefrontsSection } from "./components/pim/storefronts-section"
+import { PimGovernanceSection } from "./components/pim/pim-governance-section"
+import { AccessPermissionsSection } from "./components/pim/access-permissions-section"
+import { PlatformHealthSection } from "./components/pim/platform-health-section"
+import {
+  Tag, Layers, GitBranch, Package, ShoppingCart, ListOrdered, Star,
+  Store, BookOpen, Shield, Activity, ChevronDown, ChevronRight,
+} from "lucide-react"
 
-const tabs = [
-  { key: "categories", label: "Categories" },
-  { key: "brands", label: "Brands" },
-  { key: "catalogue", label: "Catalogue Tree" },
-  { key: "products", label: "Products" },
-  { key: "orders", label: "Orders" },
-  { key: "order-items", label: "Order Items" },
+const NATIVE_TABS = [
+  { key: "categories", label: "Categories", Icon: Tag },
+  { key: "brands", label: "Brands", Icon: Layers },
+  { key: "catalogue", label: "Catalogue Tree", Icon: GitBranch },
+  { key: "products", label: "Products", Icon: Package },
+  { key: "orders", label: "Orders", Icon: ShoppingCart },
+  { key: "order-items", label: "Order Items", Icon: ListOrdered },
+  { key: "reviews", label: "Product Reviews", Icon: Star },
 ] as const
 
-type TabKey = (typeof tabs)[number]["key"]
+const PIM_TABS = [
+  { key: "pim-storefronts", label: "Storefronts", Icon: Store },
+  { key: "pim-governance", label: "PIM Governance", Icon: BookOpen },
+  { key: "pim-access", label: "Access & Permissions", Icon: Shield },
+  { key: "pim-health", label: "Platform Health", Icon: Activity },
+] as const
+
+type NativeTabKey = (typeof NATIVE_TABS)[number]["key"]
+type PimTabKey = (typeof PIM_TABS)[number]["key"]
+type ActiveTab = NativeTabKey | PimTabKey
+
+const SECTION_TITLES: Record<ActiveTab, string> = {
+  categories: "Categories", brands: "Brands", catalogue: "Catalogue Tree",
+  products: "Products", orders: "Orders", "order-items": "Order Items", reviews: "Product Reviews",
+  "pim-storefronts": "Storefronts", "pim-governance": "PIM Governance",
+  "pim-access": "Access & Permissions", "pim-health": "Platform Health",
+}
 
 export default function DashboardPage() {
-  const [activeTab, setActiveTab] = useState<TabKey>("categories")
+  const [activeTab, setActiveTab] = useState<ActiveTab>("categories")
+  const [nativeOpen, setNativeOpen] = useState(true)
+  const [pimOpen, setPimOpen] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null)
 
@@ -36,27 +65,81 @@ export default function DashboardPage() {
     setActiveTab("order-items")
   }
 
+  const isPimActive = (PIM_TABS as readonly { key: string }[]).some(t => t.key === activeTab)
+
   return (
     <div className="flex min-h-screen">
       {/* Sidebar */}
-      <aside className="w-56 shrink-0 border-r bg-muted/30 p-4 flex flex-col gap-2">
-        <h2 className="text-lg font-bold tracking-tight mb-4">Admin Panel</h2>
-        <nav className="flex flex-col gap-1">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
-                activeTab === tab.key
-                  ? "bg-primary text-primary-foreground"
-                  : "hover:bg-muted"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+      <aside className="w-60 shrink-0 border-r bg-muted/20 flex flex-col">
+        <div className="p-4 border-b">
+          <h2 className="text-base font-bold tracking-tight">Admin Panel</h2>
+          <p className="text-[11px] text-muted-foreground mt-0.5">Platform Management</p>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+          {/* System Native Section */}
+          <button
+            onClick={() => setNativeOpen(v => !v)}
+            className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground hover:bg-muted/50 transition-colors"
+          >
+            <span>System Native</span>
+            {nativeOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+          </button>
+
+          {nativeOpen && (
+            <div className="space-y-0.5 mb-2">
+              {NATIVE_TABS.map(({ key, label, Icon }) => (
+                <button
+                  key={key}
+                  onClick={() => setActiveTab(key)}
+                  className={`w-full flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                    activeTab === key
+                      ? "bg-primary text-primary-foreground font-medium"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="h-px bg-border my-2" />
+
+          {/* Multi-tenant PIM Section */}
+          <button
+            onClick={() => setPimOpen(v => !v)}
+            className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground hover:bg-muted/50 transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              <span>Multi-tenant PIM</span>
+              <Badge className="text-[9px] h-4 px-1.5 bg-blue-500 text-white border-0 font-semibold">NEW</Badge>
+            </div>
+            {pimOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+          </button>
+
+          {pimOpen && (
+            <div className="space-y-0.5">
+              {PIM_TABS.map(({ key, label, Icon }) => (
+                <button
+                  key={key}
+                  onClick={() => setActiveTab(key)}
+                  className={`w-full flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                    activeTab === key
+                      ? "bg-primary text-primary-foreground font-medium"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </nav>
-        <div className="mt-auto pt-4 border-t">
+
+        <div className="p-3 border-t">
           <form action={signOut}>
             <Button variant="outline" size="sm" className="w-full" type="submit">
               Sign Out
@@ -66,13 +149,30 @@ export default function DashboardPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 h-screen overflow-auto">
-        {activeTab === "categories" && <CategoriesSection />}
-        {activeTab === "brands" && <BrandsSection />}
-        {activeTab === "catalogue" && <CatalogueTreeSection onSelectCategory={handleCategorySelect} />}
-        {activeTab === "products" && <ProductsSection selectedCategory={selectedCategory || undefined} onCategoryChange={setSelectedCategory} />}
-        {activeTab === "orders" && <OrdersSection onSelectOrder={handleOrderSelect} />}
-        {activeTab === "order-items" && <OrderItemsSection selectedOrder={selectedOrder || undefined} />}
+      <main className="flex-1 h-screen overflow-auto">
+        {/* Header bar */}
+        <div className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur px-6 py-3 flex items-center gap-3">
+          <h1 className="text-base font-semibold">{SECTION_TITLES[activeTab]}</h1>
+          {isPimActive && (
+            <Badge className="text-[10px] h-4 px-1.5 bg-blue-500/10 text-blue-700 border-blue-200 font-medium" variant="outline">
+              Multi-tenant PIM
+            </Badge>
+          )}
+        </div>
+
+        <div className="p-6">
+          {activeTab === "categories" && <CategoriesSection />}
+          {activeTab === "brands" && <BrandsSection />}
+          {activeTab === "catalogue" && <CatalogueTreeSection onSelectCategory={handleCategorySelect} />}
+          {activeTab === "products" && <ProductsSection selectedCategory={selectedCategory || undefined} onCategoryChange={setSelectedCategory} />}
+          {activeTab === "orders" && <OrdersSection onSelectOrder={handleOrderSelect} />}
+          {activeTab === "order-items" && <OrderItemsSection selectedOrder={selectedOrder || undefined} />}
+          {activeTab === "reviews" && <ProductReviewsSection />}
+          {activeTab === "pim-storefronts" && <StorefrontsSection />}
+          {activeTab === "pim-governance" && <PimGovernanceSection />}
+          {activeTab === "pim-access" && <AccessPermissionsSection />}
+          {activeTab === "pim-health" && <PlatformHealthSection />}
+        </div>
       </main>
     </div>
   )

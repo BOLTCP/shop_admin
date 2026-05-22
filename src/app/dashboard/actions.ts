@@ -945,6 +945,153 @@ export async function moveCategoryParent(formData: FormData) {
   revalidatePath('/dashboard')
 }
 
+// ─── Product Reviews ─────────────────────────────────────────────────────────
+
+export type ReviewRow = {
+  uuid: string
+  rating: number
+  title: string | null
+  body: string | null
+  is_verified_purchase: boolean
+  created_at: string
+  updated_at: string
+  product_uuid: string
+  product_name: string
+  product_base_price: number
+  product_discount_price: number | null
+  product_category_path_string: string | null
+  brand_name: string | null
+  brand_uuid: string | null
+  customer_name: string | null
+  customer_surname: string | null
+  payment_method_type: string | null
+  order_total: number | null
+  order_date: string | null
+  order_quantity: number | null
+  order_unit_price: number | null
+}
+
+export async function fetchProductReviewsAnalytics(): Promise<ReviewRow[]> {
+  const supabase = await createClient()
+
+  const { data: reviews, error } = await supabase
+    .from('product_reviews')
+    .select(`
+      uuid,
+      rating,
+      title,
+      body,
+      is_verified_purchase,
+      created_at,
+      updated_at,
+      product_uuid,
+      products (
+        name,
+        base_price,
+        discount_price,
+        category_path_string,
+        brand_uuid,
+        brands ( brand_name )
+      ),
+      user_uuid
+    `)
+    .order('created_at', { ascending: false })
+
+  if (error) throw new Error(error.message)
+  if (!reviews) return []
+
+  // Build review→user map directly from the fetched reviews
+  const reviewUserMap: Record<string, string> = {}
+  for (const r of reviews) {
+    reviewUserMap[r.uuid] = (r as unknown as { user_uuid: string }).user_uuid
+  }
+
+  const productUuids = [...new Set(reviews.map((r) => r.product_uuid))]
+  const userUuids = [...new Set(Object.values(reviewUserMap))]
+
+  // Fetch profiles separately (product_reviews FK points to auth.users, not profiles)
+  const { data: profileRows } = await supabase
+    .from('profiles')
+    .select('uuid, name, surname')
+    .in('uuid', userUuids)
+
+  const profileMap: Record<string, { name: string | null; surname: string | null }> = {}
+  if (profileRows) {
+    for (const p of profileRows) {
+      profileMap[p.uuid] = { name: p.name, surname: p.surname }
+    }
+  }
+
+  const { data: orderItems } = await supabase
+    .from('order_items')
+    .select(`
+      product_uuid,
+      quantity,
+      unit_price,
+      orders (
+        user_uuid,
+        payment_method_type,
+        total_amount,
+        created_at
+      )
+    `)
+    .in('product_uuid', productUuids)
+
+  return reviews.map((r) => {
+    const p = r.products as unknown as {
+      name: string
+      base_price: number
+      discount_price: number | null
+      category_path_string: string | null
+      brand_uuid: string | null
+      brands: { brand_name: string | null } | null
+    } | null
+    const reviewUserUuid = reviewUserMap[r.uuid]
+    const prof = profileMap[reviewUserUuid] ?? null
+
+    const matchedItem = orderItems?.find((oi) => {
+      const ord = oi.orders as unknown as { user_uuid: string } | null
+      return oi.product_uuid === r.product_uuid && ord?.user_uuid === reviewUserUuid
+    })
+    const matchedOrder = matchedItem?.orders as unknown as {
+      payment_method_type: string | null
+      total_amount: number | null
+      created_at: string | null
+    } | null
+
+    return {
+      uuid: r.uuid,
+      rating: r.rating,
+      title: r.title,
+      body: r.body,
+      is_verified_purchase: r.is_verified_purchase,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      product_uuid: r.product_uuid,
+      product_name: p?.name ?? '',
+      product_base_price: p?.base_price ?? 0,
+      product_discount_price: p?.discount_price ?? null,
+      product_category_path_string: p?.category_path_string ?? null,
+      brand_name: p?.brands?.brand_name ?? null,
+      brand_uuid: p?.brand_uuid ?? null,
+      customer_name: prof?.name ?? null,
+      customer_surname: prof?.surname ?? null,
+      payment_method_type: matchedOrder?.payment_method_type ?? null,
+      order_total: matchedOrder?.total_amount ?? null,
+      order_date: matchedOrder?.created_at ?? null,
+      order_quantity: matchedItem?.quantity ?? null,
+      order_unit_price: matchedItem ? Number(matchedItem.unit_price) : null,
+    }
+  })
+}
+
+export async function deleteProductReview(uuid: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.from('product_reviews').delete().eq('uuid', uuid)
+  if (error) throw new Error(error.message)
+  revalidatePath('/dashboard')
+}
+
 export async function moveCategoryOrder(formData: FormData) {
   const supabase = await createClient()
   const uuid = formData.get('uuid') as string
