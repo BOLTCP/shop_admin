@@ -341,6 +341,7 @@ export async function updateProduct(formData: FormData) {
   const stock_quantity = formData.get('stock_quantity') as string
   const brand_uuid = (formData.get('brand_uuid') as string) || null
   const brand_uuidChange = (formData.get('brand_uuidChange') as string) || null
+  const remove_brand = (formData.get('remove_brand') as string) || null
 
   // Check if any values changed
   const hasChanges = 
@@ -368,7 +369,7 @@ export async function updateProduct(formData: FormData) {
       discount_price: discount_price ? parseFloat(discount_price) : null,
       currency_text: currency_text,
       stock_quantity: parseInt(stock_quantity),
-      brand_uuid: brand_uuidChange === null || brand_uuidChange !== null ? brand_uuidChange : brand_uuid,
+      brand_uuid: remove_brand === 'true' ? null : brand_uuidChange !== null ? brand_uuidChange : brand_uuid,
     })
     .eq('uuid', id)
     .select(`

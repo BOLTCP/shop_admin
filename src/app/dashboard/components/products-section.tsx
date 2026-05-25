@@ -400,6 +400,7 @@ export function ProductEditDialog({
   const [thumbnailUrl, setThumbnailUrl] = useState<any>()
   const [imagesUrl, setImagesUrl] = useState<string[]>(product?.images_url || [])
   const [brandChange, setBrandChange] = useState<string | null>(null)
+  const [removeBrand, setRemoveBrand] = useState<boolean>(false)
 
   if (!product) return null
 
@@ -476,6 +477,7 @@ export function ProductEditDialog({
 
   const handleBrandSubmit = async (brandUuid: string, _brandName: string) => {
     setBrandChange(brandUuid ?? '')
+    setRemoveBrand(brandUuid === '' ? true : false)
     setIsBrandDialogOpen(false)
   }
 
@@ -565,7 +567,8 @@ export function ProductEditDialog({
                 </Button>
               </div>
             </div>
-              
+
+            <input type="hidden" name="remove_brand" value={removeBrand ? 'true' : 'false'} />
             <input type="hidden" name="brand_uuidChange" value={brandChange || ''} />  
             <input type="hidden" name="brand_uuid" value={product.brand_uuid || ''} />
             <input type="hidden" name="thumbnail_url" value={thumbnailUrl?String(thumbnailUrl):''} />
