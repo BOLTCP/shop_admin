@@ -339,6 +339,138 @@ function BrandDeleteButton({
     })
   }
 
+
+  function ImageUploadDialog({
+    open,
+    onOpenChange,
+    onUpload,
+  }: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    onUpload: (url: string, type: 'thumbnail' | 'gallery', file?: File) => void
+  }) {
+    const [imageUrl, setImageUrl] = useState('')
+    const [uploadType, setUploadType] = useState<'thumbnail' | 'gallery'>('thumbnail')
+    const [uploadMethod, setUploadMethod] = useState<'url' | 'file'>('url')
+    const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+    const [previewUrls, setPreviewUrls] = useState<string[]>([])
+    
+    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(e.target.files || [])
+      setSelectedFiles(files)
+      
+      const readers = files.map(file => {
+        return new Promise<string>((resolve) => {
+          const reader = new FileReader()
+          reader.onloadend = () => {
+            resolve(reader.result as string)
+          }
+          reader.readAsDataURL(file)
+        })
+      })
+
+      Promise.all(readers).then(urls => {
+        setPreviewUrls(urls)
+      })
+    }
+
+    const handleProductImageSubmit = (e: React.FormEvent) => {
+      e.preventDefault()
+      
+      if (uploadMethod === 'url' && imageUrl) {
+        onUpload(imageUrl, uploadType)
+      } else if (uploadMethod === 'file' && selectedFiles.length > 0) {
+        selectedFiles.forEach((file, index) => {
+          onUpload(previewUrls[index] || '', uploadType, file)
+        })
+      }
+      
+      setImageUrl('')
+      setSelectedFiles([])
+      setPreviewUrls([])
+      onOpenChange(false)
+    }
+
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Upload Image</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleProductImageSubmit} className="space-y-4">
+
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Upload Method</label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant={uploadMethod === 'file' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => {
+                    setUploadMethod('file')
+                    setImageUrl('')
+                    setPreviewUrls([])
+                  }}
+                >
+                  Local File
+                </Button>
+              </div>
+            </div>
+
+            {uploadMethod === 'url' ? (
+              <div className="space-y-1">
+                <label className="text-sm font-medium">Image URL</label>
+                <Input
+                  value={imageUrl}
+                  onChange={(e) => {
+                    setImageUrl(e.target.value)
+                    setPreviewUrls([e.target.value])
+                  }}
+                  placeholder="https://example.com/image.jpg"
+                  required
+                />
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <label className="text-sm font-medium">Select File</label>
+                <Input
+                  key={uploadMethod}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleFileSelect}
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  Supports: JPG, PNG, GIF, WebP, SVG (macOS & Windows) - Multiple files allowed
+                </p>
+              </div>
+            )}
+
+            {previewUrls.length > 0 && (
+              <div className="space-y-1">
+                <label className="text-sm font-medium">Preview</label>
+                <div className="flex gap-2 flex-wrap">
+                  {previewUrls.map((url, idx) => (
+                    <img key={idx} src={url} alt={`Preview ${idx}`} className="w-32 h-32 object-cover rounded border" />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button variant="outline">Cancel</Button>
+              </DialogClose>
+              <Button type="submit">Upload</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    )
+  }                 
+
+
   return (
     <Button
       variant="ghost"
