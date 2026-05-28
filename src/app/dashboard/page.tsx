@@ -83,7 +83,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+        <nav className="flex-1 p-3 space-y-1">
           {/* System Native Section */}
           <button
             onClick={() => setNativeOpen(v => !v)}
