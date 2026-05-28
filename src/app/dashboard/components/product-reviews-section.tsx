@@ -337,19 +337,24 @@ export function ProductReviewsSection() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight">Product Reviews</h2>
-          <p className="text-sm text-muted-foreground">
-            {loading ? "Loading…" : `${analytics.total} review${analytics.total !== 1 ? "s" : ""} (filtered)`}
-          </p>
+      <div className="rounded-xl bg-gradient-to-r from-pink-50 via-rose-50 to-orange-50 border border-pink-100 px-5 py-4 flex items-center justify-between flex-wrap gap-3 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-lg bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center shadow">
+            <Star size={18} className="text-white fill-white" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-rose-900">Product Reviews</h2>
+            <p className="text-xs text-rose-600/70">
+              {loading ? "Loading…" : `${analytics.total} review${analytics.total !== 1 ? "s" : ""} (filtered)`}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Button
             variant={view === "analytics" ? "default" : "outline"}
             size="sm"
             onClick={() => setView("analytics")}
-            className="gap-1.5"
+            className={`gap-1.5 ${view === "analytics" ? "bg-rose-600 hover:bg-rose-700 border-rose-600" : "border-rose-200 text-rose-700 hover:bg-rose-50"}`}
           >
             <BarChart2 size={15} /> Analytics
           </Button>
@@ -357,7 +362,7 @@ export function ProductReviewsSection() {
             variant={view === "table" ? "default" : "outline"}
             size="sm"
             onClick={() => setView("table")}
-            className="gap-1.5"
+            className={`gap-1.5 ${view === "table" ? "bg-rose-600 hover:bg-rose-700 border-rose-600" : "border-rose-200 text-rose-700 hover:bg-rose-50"}`}
           >
             <List size={15} /> Table
           </Button>
@@ -734,37 +739,59 @@ export function ProductReviewsSection() {
       <Dialog open={!!detailRow} onOpenChange={(o) => !o && setDetailRow(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Review Detail</DialogTitle>
+            <div className="flex items-center gap-2.5 pb-1">
+              <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center shadow-sm">
+                <Star size={14} className="text-white fill-white" />
+              </div>
+              <DialogTitle className="text-rose-900">Review Detail</DialogTitle>
+            </div>
           </DialogHeader>
           {detailRow && (
             <div className="space-y-3 text-sm">
-              <div className="flex items-center justify-between">
-                <StarDisplay rating={detailRow.rating} />
+              {/* Rating hero */}
+              <div className={`rounded-xl p-4 flex items-center justify-between ${
+                detailRow.rating >= 4 ? "bg-gradient-to-r from-amber-50 to-yellow-50 border border-amber-100"
+                : detailRow.rating >= 3 ? "bg-gradient-to-r from-blue-50 to-cyan-50 border border-blue-100"
+                : "bg-gradient-to-r from-red-50 to-rose-50 border border-red-100"
+              }`}>
+                <div>
+                  <StarDisplay rating={detailRow.rating} />
+                  <p className={`text-xs font-semibold mt-1 ${
+                    detailRow.rating >= 4 ? "text-amber-700" : detailRow.rating >= 3 ? "text-blue-700" : "text-red-700"
+                  }`}>{detailRow.rating >= 4 ? "Positive" : detailRow.rating >= 3 ? "Neutral" : "Critical"}</p>
+                </div>
                 {detailRow.is_verified_purchase && (
-                  <span className="inline-flex items-center gap-1 text-green-600 text-xs font-medium">
-                    <ShieldCheck size={13} /> Verified Purchase
+                  <span className="inline-flex items-center gap-1 text-green-700 bg-green-100 border border-green-200 text-xs font-semibold px-2 py-1 rounded-full">
+                    <ShieldCheck size={12} /> Verified Purchase
                   </span>
                 )}
               </div>
-              {detailRow.title && <p className="font-semibold">{detailRow.title}</p>}
-              {detailRow.body && <p className="text-muted-foreground leading-relaxed">{detailRow.body}</p>}
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2 pt-2 border-t text-xs">
-                <div><span className="text-muted-foreground">Product</span><br /><span className="font-medium">{detailRow.product_name}</span></div>
-                <div><span className="text-muted-foreground">Brand</span><br /><span>{detailRow.brand_name ?? "—"}</span></div>
-                <div><span className="text-muted-foreground">Category</span><br /><span>{detailRow.product_category_path_string ?? "—"}</span></div>
-                <div><span className="text-muted-foreground">Price</span><br />
-                  <span>
-                    {detailRow.product_discount_price
-                      ? <>{formatMNT(detailRow.product_discount_price)} <span className="line-through text-muted-foreground">{formatMNT(detailRow.product_base_price)}</span></>
-                      : formatMNT(detailRow.product_base_price)}
-                  </span>
+              {(detailRow.title || detailRow.body) && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                  {detailRow.title && <p className="font-semibold text-slate-800 mb-1">{detailRow.title}</p>}
+                  {detailRow.body && <p className="text-slate-600 text-xs leading-relaxed">{detailRow.body}</p>}
                 </div>
-                <div><span className="text-muted-foreground">Customer</span><br /><span>{[detailRow.customer_name, detailRow.customer_surname].filter(Boolean).join(" ") || "—"}</span></div>
-                <div><span className="text-muted-foreground">Review Date</span><br /><span>{fmtDate(detailRow.created_at)}</span></div>
-                <div><span className="text-muted-foreground">Order Date</span><br /><span>{fmtDate(detailRow.order_date)}</span></div>
-                <div><span className="text-muted-foreground">Quantity Ordered</span><br /><span>{detailRow.order_quantity ?? "—"}</span></div>
-                <div><span className="text-muted-foreground">Payment Method</span><br /><span className="capitalize">{detailRow.payment_method_type ?? "—"}</span></div>
-                <div><span className="text-muted-foreground">Order Total</span><br /><span>{formatMNT(detailRow.order_total)}</span></div>
+              )}
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {[
+                  { label: "Product", value: <span className="font-medium">{detailRow.product_name}</span> },
+                  { label: "Brand", value: detailRow.brand_name ?? "—" },
+                  { label: "Category", value: <span className="text-muted-foreground text-[11px]">{detailRow.product_category_path_string ?? "—"}</span> },
+                  { label: "Price", value: detailRow.product_discount_price
+                    ? <><span className="font-semibold text-emerald-600">{formatMNT(detailRow.product_discount_price)}</span> <span className="line-through text-muted-foreground">{formatMNT(detailRow.product_base_price)}</span></>
+                    : <span className="font-semibold text-blue-700">{formatMNT(detailRow.product_base_price)}</span> },
+                  { label: "Customer", value: [detailRow.customer_name, detailRow.customer_surname].filter(Boolean).join(" ") || "—" },
+                  { label: "Review Date", value: fmtDate(detailRow.created_at) },
+                  { label: "Order Date", value: fmtDate(detailRow.order_date) },
+                  { label: "Qty Ordered", value: detailRow.order_quantity ?? "—" },
+                  { label: "Payment", value: <span className="capitalize">{detailRow.payment_method_type ?? "—"}</span> },
+                  { label: "Order Total", value: <span className="font-semibold text-teal-700">{formatMNT(detailRow.order_total)}</span> },
+                ].map(({ label, value }) => (
+                  <div key={label} className="rounded-lg bg-slate-50 border border-slate-100 p-2">
+                    <p className="text-muted-foreground text-[10px] uppercase tracking-wide mb-0.5">{label}</p>
+                    <div>{value}</div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -776,6 +803,7 @@ export function ProductReviewsSection() {
               variant="destructive"
               size="sm"
               onClick={() => { setDeleteTarget(detailRow); setDetailRow(null) }}
+              className="bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 border-0"
             >
               Delete Review
             </Button>
@@ -783,21 +811,31 @@ export function ProductReviewsSection() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Delete Confirm Dialog ─────────────────────────────────────────── */}
+      {/* ── Delete Confirm Dialog ──────────────────────────────────────────── */}
       <Dialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete Review?</DialogTitle>
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-red-500 to-rose-600 flex items-center justify-center shadow-sm">
+                <Trash2 size={14} className="text-white" />
+              </div>
+              <DialogTitle className="text-red-900">Delete Review?</DialogTitle>
+            </div>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            This will permanently delete the review for <span className="font-medium">{deleteTarget?.product_name}</span>.
-            This action cannot be undone.
-          </p>
+          <div className="rounded-xl bg-red-50 border border-red-100 p-3 text-sm text-red-700">
+            Permanently delete the review for <span className="font-semibold">{deleteTarget?.product_name}</span>.
+            <span className="block text-xs text-red-500 mt-1">This action cannot be undone.</span>
+          </div>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline" size="sm" disabled={isDeleting}>Cancel</Button>
             </DialogClose>
-            <Button variant="destructive" size="sm" onClick={handleDelete} disabled={isDeleting}>
+            <Button
+              size="sm"
+              onClick={handleDelete}
+              disabled={isDeleting}
+              className="bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white border-0"
+            >
               {isDeleting ? "Deleting…" : "Delete"}
             </Button>
           </DialogFooter>

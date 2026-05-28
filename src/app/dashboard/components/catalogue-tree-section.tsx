@@ -165,12 +165,14 @@ export function CatalogueTreeSection({onSelectCategory}: { onSelectCategory: (ca
   }, [])
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="flex items-center gap-2">
-          <FolderTree className="h-5 w-5" />
-          Catalogue Tree ({categories.length})
-        </CardTitle>
+    <Card className="shadow-sm">
+      <CardHeader className="flex flex-row items-center justify-between bg-gradient-to-r from-cyan-50 to-sky-50 border-b rounded-t-lg">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-cyan-500 to-sky-600 flex items-center justify-center shadow">
+            <FolderTree className="h-4 w-4 text-white" />
+          </div>
+          <CardTitle className="text-cyan-900">Catalogue Tree ({categories.length})</CardTitle>
+        </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={expandAll}>Expand All</Button>
           <Button size="sm" variant="outline" onClick={collapseAll}>Collapse All</Button>

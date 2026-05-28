@@ -10,7 +10,8 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
-import { ChevronUp, ChevronDown, Search, X } from "lucide-react"
+import { ChevronUp, ChevronDown, Search, X, Package } from "lucide-react"
+import { BrandLogo } from "@/components/brand-logo"
 import { createProduct, updateProduct, deleteProduct, fetchProducts, createProductImage, getProductImages, selectThumbnail, fetchBrands, fetchCategoryLineageSpecs } from "../actions"
 import { createClient } from "@/lib/supabase/client"
 import { Database } from "@/types/supabase"
@@ -144,9 +145,14 @@ export function ProductsSection({
   }, [sortingFns])
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle>Products: {recievedCategory && `(${recievedCategory.cat_name})`}</CardTitle>
+    <Card className="shadow-sm">
+      <CardHeader className="flex flex-row items-center justify-between bg-gradient-to-r from-blue-50 to-indigo-50 border-b rounded-t-lg">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow">
+            <Package className="h-4 w-4 text-white" />
+          </div>
+          <CardTitle className="text-blue-900">Products{recievedCategory ? `: ${recievedCategory.cat_name}` : ""}</CardTitle>
+        </div>
         <AddProductDialog
           categoryUuid={effectiveCategory}
           onCreated={(product) =>
@@ -283,93 +289,119 @@ export function ProductsSection({
         </div>
         <Table>
           <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>SKU</TableHead>
-              <TableHead>
-                Base Price
-                  <Button variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
-                          onClick={() => {setSortingFns({ 'base_price': sortingFns['base_price'] === 'asc' ? 'desc' : 'asc' })}}
-                  >
-                    <ChevronUp className="h-3 w-3 pl-1" />
-                    <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
-                  </Button>
-              </TableHead>
-              <TableHead>
-                Discount Price
-                <Button variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
-                        onClick={() => {setSortingFns({ 'discount_price': sortingFns['discount_price'] === 'asc' ? 'desc' : 'asc' })}}
+            <TableRow className="bg-slate-50/80">
+              <TableHead className="font-semibold">Product</TableHead>
+              <TableHead className="font-semibold">SKU</TableHead>
+              <TableHead className="font-semibold">
+                Price
+                <Button variant="ghost" size="sm" className="ml-1 h-6 w-6"
+                        onClick={() => {setSortingFns({ 'base_price': sortingFns['base_price'] === 'asc' ? 'desc' : 'asc' })}}
                 >
-                    <ChevronUp className="h-3 w-3 pl-1" />
-                    <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
-                  </Button>
-              </TableHead>
-              <TableHead>Currency</TableHead>
-              <TableHead>
-                Stock
-                <Button  variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
-                         onClick={() => {setSortingFns({ 'stock_quantity': sortingFns['stock_quantity'] === 'asc' ? 'desc' : 'asc' })}}
-                >
-                    <ChevronUp className="h-3 w-3 pl-1" />
-                    <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
-                  </Button>
-              </TableHead>
-              <TableHead>
-                Brand UUID
-                <Button variant="ghost" size="sm" className="ml-1 h-8 w-8 border-gray-200"
-                        onClick={() => {setSortingFns({ 'brand_uuid': sortingFns['brand_uuid'] === 'asc' ? 'desc' : 'asc' })}}
-                >
-                  <ChevronUp className="h-3 w-3 pl-1" />
-                  <ChevronDown className="h-3 w-3 pr-1 -mt-2" />
+                  <ChevronUp className="h-3 w-3" />
                 </Button>
               </TableHead>
-              <TableHead>Slug</TableHead>
-              <TableHead>Thumbnail</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead className="font-semibold">
+                Sale
+                <Button variant="ghost" size="sm" className="ml-1 h-6 w-6"
+                        onClick={() => {setSortingFns({ 'discount_price': sortingFns['discount_price'] === 'asc' ? 'desc' : 'asc' })}}
+                >
+                  <ChevronUp className="h-3 w-3" />
+                </Button>
+              </TableHead>
+              <TableHead className="font-semibold">
+                Stock
+                <Button variant="ghost" size="sm" className="ml-1 h-6 w-6"
+                         onClick={() => {setSortingFns({ 'stock_quantity': sortingFns['stock_quantity'] === 'asc' ? 'desc' : 'asc' })}}
+                >
+                  <ChevronUp className="h-3 w-3" />
+                </Button>
+              </TableHead>
+              <TableHead className="font-semibold">Brand</TableHead>
+              <TableHead className="font-semibold">Slug</TableHead>
+              <TableHead className="text-right font-semibold">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {products && products.length > 0 ? (
-              products.map((product) => (
-                <TableRow key={product.uuid}>
-                  <TableCell>{product.name}</TableCell>
-                  <TableCell>{product.sku}</TableCell>
-                  <TableCell>{product.base_price}</TableCell>
-                  <TableCell>{product.discount_price}</TableCell>
-                  <TableCell>{product.currency_text}</TableCell>
-                  <TableCell>{product.stock_quantity}</TableCell>
-                  <TableCell>{product.brands?.brand_name ?? '*'}</TableCell>
-                  <TableCell>{product.slug}</TableCell>
-                  <TableCell>
-                    {product.thumbnail_url ? (
-                      <img 
-                        src={product.thumbnail_url} 
-                        alt={product.name} 
-                        className="w-12 h-12 object-cover rounded"
-                      />
-                    ) : (
-                      <span className="text-muted-foreground">No image</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button variant="ghost" size="sm" onClick={() => {
-                      setEditingId(product.uuid)
-                      setIsEditDialogOpen(true)
-                    }}>
-                      Edit
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => {
-                      setDeletingProductId(product.uuid)
-                      setDeleteError(null)
-                    }}>
-                      Delete
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
+              products.map((product, idx) => {
+                const stock = product.stock_quantity ?? 0
+                const stockColor = stock === 0
+                  ? "bg-red-100 text-red-700 border-red-200"
+                  : stock <= 5
+                  ? "bg-orange-100 text-orange-700 border-orange-200"
+                  : "bg-emerald-100 text-emerald-700 border-emerald-200"
+                return (
+                  <TableRow key={product.uuid} className={idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        {product.thumbnail_url ? (
+                          <img
+                            src={product.thumbnail_url}
+                            alt={product.name}
+                            className="w-12 h-12 object-cover rounded-lg border border-border shadow-sm shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-blue-100 to-indigo-100 border border-blue-200 flex items-center justify-center shrink-0">
+                            <Package className="h-5 w-5 text-indigo-400" />
+                          </div>
+                        )}
+                        <div>
+                          <p className="font-medium text-slate-800 text-sm leading-tight">{product.name}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">{product.currency_text}</p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">{product.sku}</span>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-sm font-semibold text-blue-700">{product.base_price}{product.currency_text}</span>
+                    </TableCell>
+                    <TableCell>
+                      {product.discount_price ? (
+                        <span className="text-sm font-semibold text-emerald-600">{product.discount_price}{product.currency_text}</span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${stockColor}`}>
+                        {stock}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {product.brands ? (
+                        <div className="flex items-center gap-2">
+                          <BrandLogo slug={(product.brands as any).slug} name={(product.brands as any).brand_name} logoUrl={(product.brands as any).logo_url} size="sm" />
+                          <span className="text-sm text-slate-700 font-medium">{(product.brands as any).brand_name}</span>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-xs font-mono text-slate-500">{product.slug}</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" className="hover:bg-indigo-50 hover:text-indigo-600" onClick={() => {
+                        setEditingId(product.uuid)
+                        setIsEditDialogOpen(true)
+                      }}>
+                        Edit
+                      </Button>
+                      <Button variant="ghost" size="sm" className="hover:bg-red-50 hover:text-red-600" onClick={() => {
+                        setDeletingProductId(product.uuid)
+                        setDeleteError(null)
+                      }}>
+                        Delete
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })
             ) : (
               <TableRow>
-                <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
                   No products loaded yet.
                 </TableCell>
               </TableRow>

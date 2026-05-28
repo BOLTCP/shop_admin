@@ -14,7 +14,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
-import { ChevronUp, ChevronDown, Search, X, ClipboardList, History } from "lucide-react"
+import { ChevronUp, ChevronDown, Search, X, ClipboardList, History, ShoppingCart } from "lucide-react"
 import {
   fetchOrdersWithProfiles,
   updateOrderWithAudit,
@@ -162,12 +162,17 @@ export function OrdersSection({ onSelectOrder }: { onSelectOrder?: (orderUuid: s
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle>Orders</CardTitle>
+    <Card className="shadow-sm">
+      <CardHeader className="flex flex-row items-center justify-between bg-gradient-to-r from-green-50 to-teal-50 border-b rounded-t-lg">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-green-500 to-teal-600 flex items-center justify-center shadow">
+            <ShoppingCart className="h-4 w-4 text-white" />
+          </div>
+          <CardTitle className="text-green-900">Orders</CardTitle>
+        </div>
       </CardHeader>
       <CardContent>
-        <div className="mb-4 relative">
+        <div className="mb-4 mt-4 relative">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
           <Input
             className="pl-8 pr-8"
@@ -185,69 +190,79 @@ export function OrdersSection({ onSelectOrder }: { onSelectOrder?: (orderUuid: s
 
         <Table>
           <TableHeader>
-            <TableRow>
-              <TableHead>
+            <TableRow className="bg-slate-50/80">
+              <TableHead className="font-semibold">
                 UUID
                 <SortBtn col="uuid" sortingFns={sortingFns} onToggle={toggleSort} />
               </TableHead>
-              <TableHead>Customer</TableHead>
-              <TableHead>
+              <TableHead className="font-semibold">Customer</TableHead>
+              <TableHead className="font-semibold">
                 Status
                 <SortBtn col="status" sortingFns={sortingFns} onToggle={toggleSort} />
               </TableHead>
-              <TableHead>
+              <TableHead className="font-semibold">
                 Total
                 <SortBtn col="total_amount" sortingFns={sortingFns} onToggle={toggleSort} />
               </TableHead>
-              <TableHead>
+              <TableHead className="font-semibold">
                 Grand Total
                 <SortBtn col="grand_total" sortingFns={sortingFns} onToggle={toggleSort} />
               </TableHead>
-              <TableHead>
+              <TableHead className="font-semibold">
                 Created
                 <SortBtn col="created_at" sortingFns={sortingFns} onToggle={toggleSort} />
               </TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead className="text-right font-semibold">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filteredOrders.length > 0 ? filteredOrders.map((order: OrderWithProfile) => (
-              <TableRow key={order.uuid}>
-                <TableCell className="font-mono text-xs" title={order.uuid}>
+            {filteredOrders.length > 0 ? filteredOrders.map((order: OrderWithProfile, idx: number) => {
+              const customerName = order.profiles
+                ? `${order.profiles.name ?? ""} ${order.profiles.surname ?? ""}`.trim() || null
+                : null
+              const initials = customerName
+                ? customerName.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase()
+                : "?"
+              return (
+              <TableRow key={order.uuid} className={idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"}>
+                <TableCell className="font-mono text-xs text-slate-500" title={order.uuid}>
                   {order.uuid.slice(0, 8)}…
                 </TableCell>
                 <TableCell>
-                  {order.profiles
-                    ? `${order.profiles.name ?? ""} ${order.profiles.surname ?? ""}`.trim() || "—"
-                    : "—"}
+                  <div className="flex items-center gap-2">
+                    <div className="h-7 w-7 rounded-full bg-gradient-to-br from-teal-400 to-green-500 flex items-center justify-center text-white text-[10px] font-bold shrink-0">
+                      {initials}
+                    </div>
+                    <span className="text-sm font-medium text-slate-700">{customerName || "—"}</span>
+                  </div>
                 </TableCell>
                 <TableCell>
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[order.status] ?? "bg-muted text-muted-foreground"}`}>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_COLORS[order.status] ?? "bg-muted text-muted-foreground"}`}>
                     {order.status}
                   </span>
                 </TableCell>
-                <TableCell className="font-mono text-sm">
-                  {Number(order.total_amount).toLocaleString()} {order.currency}
+                <TableCell>
+                  <span className="text-sm font-semibold text-slate-700">{Number(order.total_amount).toLocaleString()} {order.currency}</span>
                 </TableCell>
-                <TableCell className="font-mono text-sm">
-                  {Number(order.grand_total).toLocaleString()} {order.currency}
+                <TableCell>
+                  <span className="text-sm font-bold text-teal-700">{Number(order.grand_total).toLocaleString()} {order.currency}</span>
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
                   {new Date(order.created_at).toLocaleDateString()}
                 </TableCell>
                 <TableCell className="text-right space-x-1">
-                  <Button variant="ghost" size="sm" onClick={() => { setEditingOrder(order); setIsEditOpen(true) }}>
+                  <Button variant="ghost" size="sm" className="hover:bg-green-50 hover:text-green-700" onClick={() => { setEditingOrder(order); setIsEditOpen(true) }}>
                     Edit
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => openAuditLog(order)} title="Audit history">
+                  <Button variant="ghost" size="sm" className="hover:bg-amber-50 hover:text-amber-700" onClick={() => openAuditLog(order)} title="Audit history">
                     <History className="h-4 w-4" />
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => onSelectOrder?.(order.uuid)} title="View order items">
+                  <Button variant="ghost" size="sm" className="hover:bg-teal-50 hover:text-teal-700" onClick={() => onSelectOrder?.(order.uuid)} title="View order items">
                     <ClipboardList className="h-4 w-4 mr-1" />Items
                   </Button>
                 </TableCell>
               </TableRow>
-            )) : (
+            )}) : (
               <TableRow>
                 <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
                   {allOrders === null ? "Loading orders…" : "No orders found."}
@@ -408,35 +423,38 @@ function OrderEditDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            Edit Order{" "}
-            <span className="font-mono text-xs text-muted-foreground">{order.uuid.slice(0, 8)}…</span>
-          </DialogTitle>
+          <div className="flex items-center gap-2.5 pb-1">
+            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-green-500 to-teal-600 flex items-center justify-center shadow-sm">
+              <ShoppingCart className="h-4 w-4 text-white" />
+            </div>
+            <div>
+              <DialogTitle className="text-green-900 leading-tight">Edit Order</DialogTitle>
+              <p className="text-xs text-muted-foreground font-mono">{order.uuid.slice(0, 8)}…</p>
+            </div>
+          </div>
         </DialogHeader>
 
-        <div className="rounded-md bg-muted/50 border p-3 text-xs space-y-1.5">
-          <p className="font-semibold text-muted-foreground text-[11px] uppercase tracking-wide">
-            Immutable Fields — read only
-          </p>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1">
-            <span className="text-muted-foreground">Total Amount</span>
-            <span className="font-mono">{Number(order.total_amount).toLocaleString()} {order.currency}</span>
-            <span className="text-muted-foreground">Grand Total</span>
-            <span className="font-mono">{Number(order.grand_total).toLocaleString()} {order.currency}</span>
-            <span className="text-muted-foreground">Delivery Fee</span>
-            <span className="font-mono">{Number(order.delivery_fee)} {order.currency}</span>
-            <span className="text-muted-foreground">Payment Method</span>
-            <span>{order.payment_method_type ?? "—"}</span>
-            <span className="text-muted-foreground">Customer UUID</span>
-            <span className="font-mono truncate">{order.user_uuid.slice(0, 12)}…</span>
+        <div className="rounded-xl bg-gradient-to-r from-teal-50 to-green-50 border border-teal-100 p-3 text-xs">
+          <p className="font-semibold text-teal-700 text-[11px] uppercase tracking-wide mb-2">Order Snapshot — read only</p>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1.5">
+            <span className="text-teal-600/70">Total Amount</span>
+            <span className="font-mono font-semibold text-slate-700">{Number(order.total_amount).toLocaleString()} {order.currency}</span>
+            <span className="text-teal-600/70">Grand Total</span>
+            <span className="font-mono font-bold text-teal-700">{Number(order.grand_total).toLocaleString()} {order.currency}</span>
+            <span className="text-teal-600/70">Delivery Fee</span>
+            <span className="font-mono text-slate-700">{Number(order.delivery_fee)} {order.currency}</span>
+            <span className="text-teal-600/70">Payment Method</span>
+            <span className="capitalize">{order.payment_method_type ?? "—"}</span>
+            <span className="text-teal-600/70">Customer UUID</span>
+            <span className="font-mono truncate text-slate-500">{order.user_uuid.slice(0, 12)}…</span>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="space-y-1">
-            <label className="text-sm font-medium">Action Type</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Action Type</label>
             <Select value={actionType} onValueChange={setActionType}>
-              <SelectTrigger className="w-full">
+              <SelectTrigger className="w-full border-green-200 focus:ring-green-400">
                 <SelectValue placeholder="Select action…" />
               </SelectTrigger>
               <SelectContent>
@@ -556,13 +574,19 @@ function OrderEditDialog({
             />
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">{error}</div>
+          )}
 
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline" type="button">Cancel</Button>
             </DialogClose>
-            <Button type="submit" disabled={!actionType || !reason.trim() || isSubmitting}>
+            <Button
+              type="submit"
+              disabled={!actionType || !reason.trim() || isSubmitting}
+              className="bg-gradient-to-r from-green-600 to-teal-600 hover:from-green-700 hover:to-teal-700 text-white border-0 shadow"
+            >
               {isSubmitting ? "Saving…" : "Save & Audit"}
             </Button>
           </DialogFooter>
@@ -588,56 +612,66 @@ function AuditLogDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            Audit History —{" "}
-            <span className="font-mono text-xs text-muted-foreground">{order.uuid.slice(0, 8)}…</span>
-          </DialogTitle>
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center shadow-sm">
+              <History className="h-4 w-4 text-white" />
+            </div>
+            <div>
+              <DialogTitle className="text-amber-900 leading-tight">Audit History</DialogTitle>
+              <p className="text-xs text-muted-foreground font-mono">{order.uuid.slice(0, 8)}…</p>
+            </div>
+          </div>
         </DialogHeader>
 
         {entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-8">No audit entries yet.</p>
+          <div className="text-center py-10">
+            <div className="h-12 w-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3">
+              <History className="h-5 w-5 text-muted-foreground" />
+            </div>
+            <p className="text-sm text-muted-foreground">No audit entries yet.</p>
+          </div>
         ) : (
           <div className="space-y-3">
-            {entries.map(entry => (
-              <div key={entry.uuid} className="border rounded-md p-3 text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-medium">
-                    {entry.action_type}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {new Date(entry.created_at).toLocaleString()}
-                  </span>
-                </div>
-                <p><span className="font-medium">Reason:</span> {entry.reason}</p>
-                {Object.keys(entry.metadata ?? {}).length > 0 && (
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-                      Metadata
-                    </summary>
-                    <pre className="mt-1 bg-muted/50 rounded p-2 overflow-x-auto text-[11px]">
-                      {JSON.stringify(entry.metadata, null, 2)}
-                    </pre>
-                  </details>
-                )}
-                <details>
-                  <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-                    Snapshot diff
-                  </summary>
-                  <div className="mt-1 grid grid-cols-2 gap-2">
-                    <div>
-                      <p className="font-medium mb-1">Before</p>
-                      <pre className="bg-red-50 rounded p-2 overflow-x-auto text-[10px] max-h-40">
-                        {JSON.stringify(entry.previous_snapshot, null, 2)}
-                      </pre>
-                    </div>
-                    <div>
-                      <p className="font-medium mb-1">After</p>
-                      <pre className="bg-green-50 rounded p-2 overflow-x-auto text-[10px] max-h-40">
-                        {JSON.stringify(entry.new_snapshot, null, 2)}
-                      </pre>
-                    </div>
+            {entries.map((entry, i) => (
+              <div key={entry.uuid} className="relative pl-5">
+                <div className="absolute left-0 top-3 h-2.5 w-2.5 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 shadow-sm" />
+                {i < entries.length - 1 && <div className="absolute left-[5px] top-5 bottom-0 w-px bg-amber-200" />}
+                <div className="rounded-xl border border-amber-100 bg-gradient-to-r from-amber-50 to-orange-50 p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[11px] font-semibold">
+                      {entry.action_type}
+                    </span>
+                    <span className="text-amber-600/70 text-[11px]">
+                      {new Date(entry.created_at).toLocaleString()}
+                    </span>
                   </div>
-                </details>
+                  <p className="text-slate-700"><span className="font-semibold text-amber-800">Reason:</span> {entry.reason}</p>
+                  {Object.keys(entry.metadata ?? {}).length > 0 && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-amber-600 hover:text-amber-800 font-medium">Metadata</summary>
+                      <pre className="mt-1.5 bg-white/80 border border-amber-200 rounded-lg p-2 overflow-x-auto text-[11px] text-slate-600">
+                        {JSON.stringify(entry.metadata, null, 2)}
+                      </pre>
+                    </details>
+                  )}
+                  <details>
+                    <summary className="cursor-pointer text-amber-600 hover:text-amber-800 font-medium">Snapshot diff</summary>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="font-semibold text-red-600 mb-1 text-[11px]">Before</p>
+                        <pre className="bg-red-50 border border-red-200 rounded-lg p-2 overflow-x-auto text-[10px] max-h-40 text-red-800">
+                          {JSON.stringify(entry.previous_snapshot, null, 2)}
+                        </pre>
+                      </div>
+                      <div>
+                        <p className="font-semibold text-green-600 mb-1 text-[11px]">After</p>
+                        <pre className="bg-green-50 border border-green-200 rounded-lg p-2 overflow-x-auto text-[10px] max-h-40 text-green-800">
+                          {JSON.stringify(entry.new_snapshot, null, 2)}
+                        </pre>
+                      </div>
+                    </div>
+                  </details>
+                </div>
               </div>
             ))}
           </div>

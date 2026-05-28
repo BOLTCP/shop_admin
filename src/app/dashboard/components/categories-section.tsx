@@ -12,7 +12,8 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
-import { Pencil, Trash2, ChevronRight, Loader2 } from "lucide-react"
+import { Pencil, Trash2, ChevronRight, Loader2, Tag, FolderOpen, Link2 } from "lucide-react"
+import { BrandLogo } from "@/components/brand-logo"
 import { createCategory, updateCategory, deleteCategory } from "../actions"
 import { SpecSchemaBuilder, type SpecNode } from "./spec-schema-builder"
 
@@ -31,6 +32,8 @@ interface Category {
 interface Brand {
   uuid: string
   brand_name: string | null
+  slug: string | null
+  logo_url: string | null
 }
 
 interface BrandCategoryLink {
@@ -50,7 +53,7 @@ export function CategoriesSection() {
     const supabase = createClient()
     const [catRes, brandRes, linkRes] = await Promise.all([
       supabase.from("categories").select("*").order("path"),
-      supabase.from("brands").select("uuid, brand_name").order("brand_name"),
+      supabase.from("brands").select("uuid, brand_name, slug, logo_url").order("brand_name"),
       supabase.from("brand_categories").select("brand_id, category_id"),
     ])
     setCategories(catRes.data ?? [])
@@ -70,10 +73,22 @@ export function CategoriesSection() {
     [brandLinks, brands]
   )
 
+  const LEVEL_COLORS = [
+    "bg-violet-100 text-violet-700 border-violet-200",
+    "bg-blue-100 text-blue-700 border-blue-200",
+    "bg-cyan-100 text-cyan-700 border-cyan-200",
+    "bg-teal-100 text-teal-700 border-teal-200",
+  ]
+
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle>Categories ({categories.length})</CardTitle>
+    <Card className="shadow-sm">
+      <CardHeader className="flex flex-row items-center justify-between bg-gradient-to-r from-violet-50 to-fuchsia-50 border-b rounded-t-lg">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-600 flex items-center justify-center shadow">
+            <span className="text-white text-sm font-bold">{categories.length}</span>
+          </div>
+          <CardTitle className="text-violet-900">Categories</CardTitle>
+        </div>
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogTrigger asChild>
             <Button size="sm">+ Add Category</Button>
@@ -99,13 +114,13 @@ export function CategoriesSection() {
         ) : (
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Path</TableHead>
-                <TableHead>Level</TableHead>
-                <TableHead>Brands</TableHead>
-                <TableHead>Spec</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+              <TableRow className="bg-slate-50/80">
+                <TableHead className="font-semibold">Name</TableHead>
+                <TableHead className="font-semibold">Path</TableHead>
+                <TableHead className="font-semibold">Level</TableHead>
+                <TableHead className="font-semibold">Brands</TableHead>
+                <TableHead className="font-semibold">Spec</TableHead>
+                <TableHead className="text-right font-semibold">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -116,36 +131,57 @@ export function CategoriesSection() {
                   </TableCell>
                 </TableRow>
               ) : (
-                categories.map((cat) => {
+                categories.map((cat, idx) => {
                   const catBrands = brandsForCategory(cat.uuid)
+                  const level = cat.level ?? 0
+                  const levelColor = LEVEL_COLORS[Math.min(level, LEVEL_COLORS.length - 1)]
                   return (
-                    <TableRow key={cat.uuid}>
+                    <TableRow key={cat.uuid} className={idx % 2 === 0 ? "bg-white" : "bg-slate-50/50"}>
                       <TableCell>
-                        <div className="flex items-center gap-1" style={{ paddingLeft: (cat.level ?? 0) * 16 }}>
-                          {(cat.level ?? 0) > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground" />}
-                          <span className="font-medium">{cat.cat_name}</span>
+                        <div className="flex items-center gap-2" style={{ paddingLeft: level * 14 }}>
+                          {level > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />}
+                          {cat.icon_url ? (
+                            <img
+                              src={cat.icon_url}
+                              alt=""
+                              className="h-6 w-6 rounded object-contain bg-white border border-border p-0.5 shrink-0"
+                              onError={(e) => { (e.target as HTMLImageElement).style.display = "none" }}
+                            />
+                          ) : (
+                            <div className={`h-6 w-6 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${levelColor}`}>
+                              {(cat.cat_name ?? "?").slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
+                          <span className="font-medium text-slate-800">{cat.cat_name}</span>
                         </div>
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground font-mono">
                         {cat.path_string ?? cat.path}
                       </TableCell>
-                      <TableCell>{cat.level ?? 0}</TableCell>
                       <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {catBrands.map((b) => (
-                            <Badge key={b.uuid} variant="secondary" className="text-xs">
-                              {b.brand_name}
-                            </Badge>
+                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${levelColor}`}>
+                          L{level}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1.5">
+                          {catBrands.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          ) : catBrands.map((b) => (
+                            <div key={b.uuid} className="flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 rounded-full pl-0.5 pr-2 py-0.5">
+                              <BrandLogo slug={b.slug} name={b.brand_name} logoUrl={b.logo_url} size="sm" />
+                              <span className="text-xs text-indigo-700 font-medium leading-none">{b.brand_name}</span>
+                            </div>
                           ))}
                         </div>
                       </TableCell>
                       <TableCell>
                         {cat.spec_schema && Array.isArray(cat.spec_schema) && cat.spec_schema.length > 0 ? (
-                          <Badge variant="outline" className="text-xs">
+                          <Badge className="text-xs bg-emerald-100 text-emerald-700 border-emerald-200 hover:bg-emerald-100">
                             {cat.spec_schema.length} field{cat.spec_schema.length > 1 ? "s" : ""}
                           </Badge>
                         ) : (
-                          <span className="text-xs text-muted-foreground">-</span>
+                          <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </TableCell>
                       <TableCell className="text-right">
@@ -153,7 +189,7 @@ export function CategoriesSection() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7"
+                            className="h-7 w-7 hover:bg-violet-50 hover:text-violet-600"
                             onClick={() => setEditingCat(cat)}
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -272,66 +308,99 @@ function CategoryForm({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-xs font-medium text-muted-foreground">Category Name *</label>
-          <Input value={catName} onChange={(e) => handleNameChange(e.target.value)} placeholder="e.g. Gaming Laptop" required />
+    <div className="space-y-0">
+      {/* Section: Identity */}
+      <div className="rounded-xl bg-gradient-to-r from-violet-50 to-fuchsia-50 border border-violet-100 p-4 mb-4">
+        <div className="flex items-center gap-2 mb-3">
+          <Tag className="h-3.5 w-3.5 text-violet-600" />
+          <span className="text-xs font-semibold text-violet-700 uppercase tracking-wide">Identity</span>
         </div>
-        <div>
-          <label className="text-xs font-medium text-muted-foreground">Slug *</label>
-          <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="gaming_laptop" required />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-xs font-medium text-muted-foreground">Parent Category</label>
-          <select
-            value={parentUuid}
-            onChange={(e) => setParentUuid(e.target.value)}
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <option value="">-- Root (no parent) --</option>
-            {parentOptions.map((c) => (
-              <option key={c.uuid} value={c.uuid}>
-                {"  ".repeat(c.level ?? 0)}{c.path_string ?? c.cat_name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="text-xs font-medium text-muted-foreground">Icon URL</label>
-          <Input value={iconUrl} onChange={(e) => setIconUrl(e.target.value)} placeholder="https://..." />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-medium text-violet-800/70 block mb-1">Category Name <span className="text-destructive">*</span></label>
+            <Input value={catName} onChange={(e) => handleNameChange(e.target.value)} placeholder="e.g. Gaming Laptop" required className="bg-white/80" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-violet-800/70 block mb-1">Slug <span className="text-destructive">*</span></label>
+            <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="gaming_laptop" required className="bg-white/80 font-mono text-sm" />
+          </div>
         </div>
       </div>
 
-      {/* Brand connections */}
-      <div>
-        <label className="text-xs font-medium text-muted-foreground">
-          Link Brands ({selectedBrands.length} selected)
-        </label>
+      {/* Section: Structure */}
+      <div className="rounded-xl bg-gradient-to-r from-blue-50 to-cyan-50 border border-blue-100 p-4 mb-4">
+        <div className="flex items-center gap-2 mb-3">
+          <FolderOpen className="h-3.5 w-3.5 text-blue-600" />
+          <span className="text-xs font-semibold text-blue-700 uppercase tracking-wide">Structure</span>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-medium text-blue-800/70 block mb-1">Parent Category</label>
+            <select
+              value={parentUuid}
+              onChange={(e) => setParentUuid(e.target.value)}
+              className="flex h-9 w-full rounded-md border border-blue-200 bg-white/80 px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-400"
+            >
+              <option value="">— Root (no parent) —</option>
+              {parentOptions.map((c) => (
+                <option key={c.uuid} value={c.uuid}>
+                  {"  ".repeat(c.level ?? 0)}{c.path_string ?? c.cat_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs font-medium text-blue-800/70 block mb-1">Icon URL</label>
+            <div className="flex items-center gap-2">
+              {iconUrl && (
+                <img src={iconUrl} alt="" className="h-8 w-8 rounded object-contain border border-blue-200 bg-white p-0.5 shrink-0"
+                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none" }} />
+              )}
+              <Input value={iconUrl} onChange={(e) => setIconUrl(e.target.value)} placeholder="https://..." className="bg-white/80" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Section: Brand connections */}
+      <div className="rounded-xl bg-gradient-to-r from-indigo-50 to-violet-50 border border-indigo-100 p-4 mb-4">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <Link2 className="h-3.5 w-3.5 text-indigo-600" />
+            <span className="text-xs font-semibold text-indigo-700 uppercase tracking-wide">Linked Brands</span>
+          </div>
+          {selectedBrands.length > 0 && (
+            <span className="text-xs bg-indigo-600 text-white font-bold px-2 py-0.5 rounded-full">{selectedBrands.length}</span>
+          )}
+        </div>
         {brands.length === 0 ? (
-          <p className="text-xs text-muted-foreground mt-1">No brands exist yet.</p>
+          <p className="text-xs text-muted-foreground">No brands exist yet.</p>
         ) : (
-          <div className="mt-1 max-h-36 overflow-y-auto border rounded-md p-2 grid grid-cols-2 gap-1">
-            {brands.map((b) => (
-              <label key={b.uuid} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-muted/50 rounded px-1 py-0.5">
-                <input
-                  type="checkbox"
-                  checked={selectedBrands.includes(b.uuid)}
-                  onChange={() => toggleBrand(b.uuid)}
-                  className="rounded"
-                />
-                {b.brand_name}
-              </label>
-            ))}
+          <div className="max-h-40 overflow-y-auto grid grid-cols-2 gap-1.5">
+            {brands.map((b) => {
+              const checked = selectedBrands.includes(b.uuid)
+              return (
+                <label
+                  key={b.uuid}
+                  className={`flex items-center gap-2 cursor-pointer rounded-lg px-2 py-1.5 border transition-colors ${
+                    checked
+                      ? "bg-indigo-100 border-indigo-300 text-indigo-800"
+                      : "bg-white/70 border-transparent hover:bg-white hover:border-indigo-200"
+                  }`}
+                >
+                  <input type="checkbox" checked={checked} onChange={() => toggleBrand(b.uuid)} className="hidden" />
+                  <BrandLogo slug={b.slug} name={b.brand_name} logoUrl={b.logo_url} size="sm" />
+                  <span className="text-xs font-medium truncate">{b.brand_name}</span>
+                  {checked && <span className="ml-auto text-indigo-600">✓</span>}
+                </label>
+              )
+            })}
           </div>
         )}
       </div>
 
       {/* Spec Schema Builder */}
-      <div className="border rounded-md p-3">
+      <div className="rounded-xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 mb-4">
         <SpecSchemaBuilder value={specSchema} onChange={setSpecSchema} />
       </div>
 
@@ -339,7 +408,11 @@ function CategoryForm({
         <DialogClose asChild>
           <Button variant="outline">Cancel</Button>
         </DialogClose>
-        <Button onClick={handleSubmit} disabled={isPending || !catName || !slug}>
+        <Button
+          onClick={handleSubmit}
+          disabled={isPending || !catName || !slug}
+          className="bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white border-0 shadow"
+        >
           {isPending && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
           {existing ? "Save Changes" : "Create Category"}
         </Button>

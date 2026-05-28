@@ -70,20 +70,27 @@ export default function DashboardPage() {
   return (
     <div className="flex min-h-screen">
       {/* Sidebar */}
-      <aside className="w-60 shrink-0 border-r bg-muted/20 flex flex-col">
-        <div className="p-4 border-b">
-          <h2 className="text-base font-bold tracking-tight">Admin Panel</h2>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Platform Management</p>
+      <aside className="w-60 shrink-0 flex flex-col" style={{background: "linear-gradient(160deg, #1e1b4b 0%, #1e1440 50%, #0f172a 100%)"}}>
+        <div className="p-4 border-b border-white/10">
+          <div className="flex items-center gap-2.5">
+            <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-indigo-400 to-violet-500 flex items-center justify-center shadow-lg">
+              <Activity className="h-4 w-4 text-white" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold tracking-tight text-white">Admin Panel</h2>
+              <p className="text-[10px] text-indigo-300/70 mt-0">Platform Management</p>
+            </div>
+          </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
           {/* System Native Section */}
           <button
             onClick={() => setNativeOpen(v => !v)}
-            className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground hover:bg-muted/50 transition-colors"
+            className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[10px] font-semibold text-indigo-400/70 uppercase tracking-widest hover:text-indigo-200 transition-colors"
           >
             <span>System Native</span>
-            {nativeOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            {nativeOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           </button>
 
           {nativeOpen && (
@@ -92,10 +99,10 @@ export default function DashboardPage() {
                 <button
                   key={key}
                   onClick={() => setActiveTab(key)}
-                  className={`w-full flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                  className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-all ${
                     activeTab === key
-                      ? "bg-primary text-primary-foreground font-medium"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      ? "bg-indigo-600 text-white font-medium shadow-md shadow-indigo-900/50"
+                      : "text-indigo-200/60 hover:bg-white/8 hover:text-indigo-100"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -105,18 +112,18 @@ export default function DashboardPage() {
             </div>
           )}
 
-          <div className="h-px bg-border my-2" />
+          <div className="h-px bg-white/8 my-2" />
 
           {/* Multi-tenant PIM Section */}
           <button
             onClick={() => setPimOpen(v => !v)}
-            className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground hover:bg-muted/50 transition-colors"
+            className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[10px] font-semibold text-indigo-400/70 uppercase tracking-widest hover:text-indigo-200 transition-colors"
           >
             <div className="flex items-center gap-2">
               <span>Multi-tenant PIM</span>
-              <Badge className="text-[9px] h-4 px-1.5 bg-blue-500 text-white border-0 font-semibold">NEW</Badge>
+              <Badge className="text-[9px] h-4 px-1.5 bg-violet-500 text-white border-0 font-semibold">NEW</Badge>
             </div>
-            {pimOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            {pimOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           </button>
 
           {pimOpen && (
@@ -125,10 +132,10 @@ export default function DashboardPage() {
                 <button
                   key={key}
                   onClick={() => setActiveTab(key)}
-                  className={`w-full flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                  className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-all ${
                     activeTab === key
-                      ? "bg-primary text-primary-foreground font-medium"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      ? "bg-violet-600 text-white font-medium shadow-md shadow-violet-900/50"
+                      : "text-indigo-200/60 hover:bg-white/8 hover:text-indigo-100"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -139,9 +146,9 @@ export default function DashboardPage() {
           )}
         </nav>
 
-        <div className="p-3 border-t">
+        <div className="p-3 border-t border-white/10">
           <form action={signOut}>
-            <Button variant="outline" size="sm" className="w-full" type="submit">
+            <Button variant="outline" size="sm" className="w-full border-white/20 text-indigo-200 hover:bg-white/10 hover:text-white bg-transparent" type="submit">
               Sign Out
             </Button>
           </form>
@@ -151,10 +158,11 @@ export default function DashboardPage() {
       {/* Main Content */}
       <main className="flex-1 h-screen overflow-auto">
         {/* Header bar */}
-        <div className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur px-6 py-3 flex items-center gap-3">
-          <h1 className="text-base font-semibold">{SECTION_TITLES[activeTab]}</h1>
+        <div className="sticky top-0 z-10 border-b bg-white/95 backdrop-blur px-6 py-3 flex items-center gap-3 shadow-sm">
+          <div className="h-5 w-1 rounded-full bg-gradient-to-b from-indigo-500 to-violet-500" />
+          <h1 className="text-base font-semibold text-slate-800">{SECTION_TITLES[activeTab]}</h1>
           {isPimActive && (
-            <Badge className="text-[10px] h-4 px-1.5 bg-blue-500/10 text-blue-700 border-blue-200 font-medium" variant="outline">
+            <Badge className="text-[10px] h-5 px-2 bg-violet-100 text-violet-700 border-violet-200 font-medium" variant="outline">
               Multi-tenant PIM
             </Badge>
           )}
