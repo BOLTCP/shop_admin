@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -335,10 +335,15 @@ export function ProductsSection({
                     <TableCell>
                       <div className="flex items-center gap-3">
                         {product.thumbnail_url ? (
-                          <img
+                          <ZoomableImage
                             src={product.thumbnail_url}
                             alt={product.name}
                             className="w-12 h-12 object-cover rounded-lg border border-border shadow-sm shrink-0"
+                            fallback={
+                              <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-blue-100 to-indigo-100 border border-blue-200 flex items-center justify-center shrink-0">
+                                <Package className="h-5 w-5 text-indigo-400" />
+                              </div>
+                            }
                           />
                         ) : (
                           <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-blue-100 to-indigo-100 border border-blue-200 flex items-center justify-center shrink-0">
@@ -578,7 +583,7 @@ export function ProductEditDialog({
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">Thumbnail:</span>
                 {product.thumbnail_url && (
-                  <img src={product.thumbnail_url} alt="Thumbnail" className="w-16 h-16 object-cover rounded" />
+                  <ZoomableImage src={product.thumbnail_url} alt="Thumbnail" className="w-16 h-16 object-cover rounded" />
                 )}
                 <Button type="button" size="sm" variant="outline" onClick={() => fetchProductImages(product)/* setIsImageDialogOpen(true) */}>
                   {product.thumbnail_url ? 'Change' : 'Upload'} Thumbnail
@@ -590,7 +595,7 @@ export function ProductEditDialog({
                 {productImages.length > 0 && (
                   <div className="flex gap-2 flex-wrap">
                     {productImages.map((url, idx) => (
-                      <img key={idx} src={url} alt={`Gallery ${idx}`} className="w-16 h-16 object-cover rounded" />
+                      <ZoomableImage key={idx} src={url} alt={`Gallery ${idx}`} className="w-16 h-16 object-cover rounded" />
                     ))}
                   </div>
                 )}
@@ -1281,6 +1286,45 @@ function AddProductDialog({
         </DialogContent>
       </Dialog>
       <BrandDialog open={isBrandDialogOpen} onOpenChange={setIsBrandDialogOpen} onSelect={handleBrandSelect} createProductEdgeCase={true} />
+    </>
+  )
+}
+
+function ZoomableImage({
+  src,
+  alt,
+  className,
+  fallback,
+}: {
+  src: string
+  alt: string
+  className?: string
+  fallback?: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const [hasError, setHasError] = useState(false)
+
+  if (hasError) return <>{fallback ?? null}</>
+
+  return (
+    <>
+      <img
+        src={src}
+        alt={alt}
+        className={`${className ?? ""} cursor-zoom-in`}
+        onClick={(e) => { e.stopPropagation(); setOpen(true) }}
+        onError={() => setHasError(true)}
+      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-4xl bg-black/90 border-slate-700 p-4 flex items-center justify-center [&>button]:text-white [&>button]:opacity-80 [&>button]:hover:opacity-100">
+          <img
+            src={src}
+            alt={alt}
+            className="max-w-full max-h-[85vh] object-contain rounded cursor-zoom-out"
+            onClick={() => setOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
