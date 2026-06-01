@@ -15,12 +15,16 @@ import { StorefrontsSection } from "./components/pim/storefronts-section"
 import { PimGovernanceSection } from "./components/pim/pim-governance-section"
 import { AccessPermissionsSection } from "./components/pim/access-permissions-section"
 import { PlatformHealthSection } from "./components/pim/platform-health-section"
+import { DashboardSection } from "./components/dashboard-section"
+import { DeliverySection } from "./components/delivery-section"
 import {
   Tag, Layers, GitBranch, Package, ShoppingCart, ListOrdered, Star,
   Store, BookOpen, Shield, Activity, ChevronDown, ChevronRight,
+  LayoutDashboard, Truck,
 } from "lucide-react"
 
 const NATIVE_TABS = [
+  { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { key: "categories", label: "Categories", Icon: Tag },
   { key: "brands", label: "Brands", Icon: Layers },
   { key: "catalogue", label: "Catalogue Tree", Icon: GitBranch },
@@ -28,6 +32,7 @@ const NATIVE_TABS = [
   { key: "orders", label: "Orders", Icon: ShoppingCart },
   { key: "order-items", label: "Order Items", Icon: ListOrdered },
   { key: "reviews", label: "Product Reviews", Icon: Star },
+  { key: "delivery", label: "Central Delivery", Icon: Truck },
 ] as const
 
 const PIM_TABS = [
@@ -42,6 +47,7 @@ type PimTabKey = (typeof PIM_TABS)[number]["key"]
 type ActiveTab = NativeTabKey | PimTabKey
 
 const SECTION_TITLES: Record<ActiveTab, string> = {
+  dashboard: "Platform Dashboard", delivery: "Central Delivery",
   categories: "Categories", brands: "Brands", catalogue: "Catalogue Tree",
   products: "Products", orders: "Orders", "order-items": "Order Items", reviews: "Product Reviews",
   "pim-storefronts": "Storefronts", "pim-governance": "PIM Governance",
@@ -49,7 +55,7 @@ const SECTION_TITLES: Record<ActiveTab, string> = {
 }
 
 export default function DashboardPage() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("categories")
+  const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard")
   const [nativeOpen, setNativeOpen] = useState(true)
   const [pimOpen, setPimOpen] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
@@ -169,6 +175,8 @@ export default function DashboardPage() {
         </div>
 
         <div className="p-6">
+          {activeTab === "dashboard" && <DashboardSection />}
+          {activeTab === "delivery" && <DeliverySection />}
           {activeTab === "categories" && <CategoriesSection />}
           {activeTab === "brands" && <BrandsSection />}
           {activeTab === "catalogue" && <CatalogueTreeSection onSelectCategory={handleCategorySelect} />}

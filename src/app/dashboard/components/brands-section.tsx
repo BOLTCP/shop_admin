@@ -50,7 +50,13 @@ export function BrandsSection() {
     setLoading(false)
   }, [])
 
-  useEffect(() => { fetchData() }, [fetchData])
+  useEffect(() => {
+    let mounted = true
+    fetchData().then(() => {
+      if (!mounted) setLoading(false)
+    })
+    return () => { mounted = false }
+  }, [fetchData])
 
   const categoryCountForBrand = useCallback(
     (brandUuid: string) => brandLinks.filter((l) => l.brand_id === brandUuid).length,

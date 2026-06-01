@@ -62,7 +62,13 @@ export function CategoriesSection() {
     setLoading(false)
   }, [])
 
-  useEffect(() => { fetchData() }, [fetchData])
+  useEffect(() => {
+    let mounted = true
+    fetchData().then(() => {
+      if (!mounted) setLoading(false)
+    })
+    return () => { mounted = false }
+  }, [fetchData])
 
   const brandsForCategory = useCallback(
     (catUuid: string) =>

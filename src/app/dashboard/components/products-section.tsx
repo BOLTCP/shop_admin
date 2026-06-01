@@ -141,8 +141,13 @@ export function ProductsSection({
       return 0;
     });
     
-    setProducts(sortedProducts);
-  }, [sortingFns])
+    // Only update if sorting actually changed the order
+    const JSONsorted = JSON.stringify(sortedProducts)
+    const JSONcurrent = JSON.stringify(products)
+    if (JSONsorted !== JSONcurrent) {
+      setProducts(sortedProducts);
+    }
+  }, [sortingFns, products])
 
   return (
     <Card className="shadow-sm">

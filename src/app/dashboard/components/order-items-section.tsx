@@ -169,8 +169,13 @@ export function OrderItemsSection({ selectedOrder }: { selectedOrder?: string })
       }
       return 0
     })
-    setItems(sorted)
-  }, [sortingFns])
+    // Only update if sorting actually changed the order
+    const JSONsorted = JSON.stringify(sorted)
+    const JSONcurrent = JSON.stringify(items)
+    if (JSONsorted !== JSONcurrent) {
+      setItems(sorted)
+    }
+  }, [sortingFns, items])
 
   const toggleSort = (col: string) =>
     setSortingFns({ [col]: sortingFns[col] === "asc" ? "desc" : "asc" })

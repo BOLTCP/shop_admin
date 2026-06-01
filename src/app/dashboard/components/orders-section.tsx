@@ -101,16 +101,12 @@ export function OrdersSection({ onSelectOrder }: { onSelectOrder?: (orderUuid: s
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([])
 
   useEffect(() => {
-    fetchOrdersWithProfiles().then(data => setAllOrders(data as OrderWithProfile[]))
+    let mounted = true
+    fetchOrdersWithProfiles().then(data => {
+      if (mounted) setAllOrders(data as OrderWithProfile[])
+    })
+    return () => { mounted = false }
   }, [])
-
-  useEffect(() => {
-    const fetchOrdersData = async () => {
-      const ordersData = await fetchOrders()
-      console.log(ordersData)
-    }
-    fetchOrdersData()
-  }, []);
 
   const toggleSort = (col: string) =>
     setSortingFns({ [col]: sortingFns[col] === "asc" ? "desc" : "asc" })
