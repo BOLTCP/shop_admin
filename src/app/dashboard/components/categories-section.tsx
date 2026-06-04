@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useTransition } from "react"
+import { useState, useEffect, useCallback, useTransition, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,7 +12,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
-import { Pencil, Trash2, ChevronRight, Loader2, Tag, FolderOpen, Link2 } from "lucide-react"
+import { Pencil, Trash2, ChevronRight, Loader2, Tag, FolderOpen, Link2, Plus } from "lucide-react"
 import { BrandLogo } from "@/components/brand-logo"
 import { createCategory, updateCategory, deleteCategory } from "../actions"
 import { SpecSchemaBuilder, type SpecNode } from "./spec-schema-builder"
@@ -48,6 +48,43 @@ export function CategoriesSection() {
   const [loading, setLoading] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
   const [editingCat, setEditingCat] = useState<Category | null>(null)
+  const [collapsedSet, setCollapsedSet] = useState<Set<string>>(new Set())
+  const [parentCategory, setParentCategory] = useState<Category | null>(null)
+
+  const toggleCollapse = useCallback((uuid: string) => {
+    setCollapsedSet((prev) => {
+      const next = new Set(prev)
+      if (next.has(uuid)) next.delete(uuid)
+      else next.add(uuid)
+      return next
+    })
+  }, [])
+
+  const hasChildrenSet = useMemo(() => {
+    const s = new Set<string>()
+    categories.forEach((cat) => {
+      if (!cat.path) return
+      const parts = cat.path.split(".")
+      if (parts.length < 2) return
+      const parentPath = parts.slice(0, -1).join(".")
+      const parent = categories.find((c) => c.path === parentPath)
+      if (parent) s.add(parent.uuid)
+    })
+    return s
+  }, [categories])
+
+  const visibleCategories = useMemo(() => {
+    return categories.filter((cat) => {
+      if (!cat.path) return true
+      const parts = cat.path.split(".")
+      for (let i = 1; i < parts.length; i++) {
+        const ancestorPath = parts.slice(0, i).join(".")
+        const ancestor = categories.find((c) => c.path === ancestorPath)
+        if (ancestor && collapsedSet.has(ancestor.uuid)) return false
+      }
+      return true
+    })
+  }, [categories, collapsedSet])
 
   const fetchData = useCallback(async () => {
     const supabase = createClient()
@@ -104,10 +141,12 @@ export function CategoriesSection() {
               <DialogTitle>Create Category</DialogTitle>
             </DialogHeader>
             <CategoryForm
+              formMode="create"
+              parentCategory={parentCategory}
               categories={categories}
               brands={brands}
               linkedBrandIds={[]}
-              onDone={() => { setCreateOpen(false); fetchData() }}
+              onDone={() => { setCreateOpen(false); fetchData(); setParentCategory(null) }}
             />
           </DialogContent>
         </Dialog>
@@ -137,15 +176,26 @@ export function CategoriesSection() {
                   </TableCell>
                 </TableRow>
               ) : (
-                categories.map((cat, idx) => {
+                visibleCategories.map((cat, idx) => {
                   const catBrands = brandsForCategory(cat.uuid)
                   const level = cat.level ?? 0
                   const levelColor = LEVEL_COLORS[Math.min(level, LEVEL_COLORS.length - 1)]
+                  const hasChildren = hasChildrenSet.has(cat.uuid)
+                  const isCollapsed = collapsedSet.has(cat.uuid)
                   return (
                     <TableRow key={cat.uuid} className={idx % 2 === 0 ? "bg-white" : "bg-slate-50/50"}>
                       <TableCell>
                         <div className="flex items-center gap-2" style={{ paddingLeft: level * 14 }}>
-                          {level > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />}
+                          {hasChildren ? (
+                            <button
+                              onClick={() => toggleCollapse(cat.uuid)}
+                              className="h-4 w-4 flex items-center justify-center rounded hover:bg-slate-200 transition-colors shrink-0"
+                            >
+                              <ChevronRight className={`h-3 w-3 text-muted-foreground transition-transform duration-150 ${isCollapsed ? "" : "rotate-90"}`} />
+                            </button>
+                          ) : (
+                            <span className="h-4 w-4 shrink-0" />
+                          )}
                           {cat.icon_url ? (
                             <img
                               src={cat.icon_url}
@@ -196,6 +246,14 @@ export function CategoriesSection() {
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 hover:bg-violet-50 hover:text-violet-600"
+                            onClick={() => { setParentCategory(cat); setCreateOpen(true)}}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 hover:bg-violet-50 hover:text-violet-600"
                             onClick={() => setEditingCat(cat)}
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -222,11 +280,13 @@ export function CategoriesSection() {
                 <DialogTitle>Edit Category</DialogTitle>
               </DialogHeader>
               <CategoryForm
+                formMode="edit"
+                parentCategory={editingCat}
                 categories={categories}
                 brands={brands}
                 linkedBrandIds={brandLinks.filter((l) => l.category_id === editingCat.uuid).map((l) => l.brand_id)}
                 existing={editingCat}
-                onDone={() => { setEditingCat(null); fetchData() }}
+                onDone={() => { setEditingCat(null); fetchData(); setParentCategory(null) }}
               />
             </DialogContent>
           </Dialog>
@@ -238,28 +298,57 @@ export function CategoriesSection() {
 
 // ─── Category Form (Create / Edit) ──────────────────────────────────────────
 function CategoryForm({
+  formMode,
+  parentCategory,
   categories,
   brands,
   linkedBrandIds,
   existing,
   onDone,
 }: {
+  formMode: "create" | "edit"
+  parentCategory?: Category | null
   categories: Category[]
   brands: Brand[]
   linkedBrandIds: string[]
   existing?: Category
   onDone: () => void
 }) {
+
   const [isPending, startTransition] = useTransition()
   const [catName, setCatName] = useState(existing?.cat_name ?? "")
   const [slug, setSlug] = useState(existing?.slug ?? "")
+  const [childSlug, setChildSlug] = useState<string>(() => {
+    if (formMode === "edit") {
+      return existing!.slug!.split('-')[existing!.level! - 1] ?? ""
+    }
+    if (!existing?.path) return ""
+    const parts = existing.path.split(".")
+    if (parts.length < 2) return ""
+    const pSlug = parts[parts.length - 2]
+    const prefix = pSlug + "-"
+    const existingSlug = existing.slug ?? ""
+    return existingSlug.startsWith(prefix) ? existingSlug.slice(prefix.length) : existingSlug
+  });
   const [parentUuid, setParentUuid] = useState(() => {
+    if (parentCategory) {
+      return parentCategory.uuid
+    }
     if (!existing?.path) return ""
     const parts = existing.path.split(".")
     if (parts.length < 2) return ""
     const parentSlug = parts[parts.length - 2]
     return categories.find((c) => c.slug === parentSlug)?.uuid ?? ""
   })
+  const [parentSlug, setParentSlug] = useState(() => {
+    if (parentCategory && formMode !== "edit") {
+      return parentCategory.slug;
+    } else if (formMode === "edit") {
+      return existing?.slug?.split("-").slice(0, 3).join("-") ?? ""
+    }
+    return ""
+  })
+
   const [iconUrl, setIconUrl] = useState(existing?.icon_url ?? "")
   const [selectedBrands, setSelectedBrands] = useState<string[]>(linkedBrandIds)
   const [specSchema, setSpecSchema] = useState<SpecNode[]>(
@@ -275,7 +364,13 @@ function CategoryForm({
 
   const handleNameChange = (val: string) => {
     setCatName(val)
-    if (!existing) setSlug(autoSlug(val))
+    if (!existing) {
+      if (parentUuid) {
+        setChildSlug(autoSlug(val))
+      } else {
+        setSlug(autoSlug(val))
+      }
+    }
   }
 
   const toggleBrand = (brandId: string) => {
@@ -286,13 +381,12 @@ function CategoryForm({
     )
   }
 
-  const parentOptions = categories.filter((c) => c.uuid !== existing?.uuid)
-
   const handleSubmit = () => {
     const fd = new FormData()
     if (existing) fd.set("uuid", existing.uuid)
     fd.set("cat_name", catName)
-    fd.set("slug", slug)
+    fd.set("slug", childSlug)
+    fd.set("full_slug", parentUuid ? parentSlug + "-" + childSlug : childSlug)
     fd.set("parent_uuid", parentUuid)
     fd.set("icon_url", iconUrl)
     fd.set("spec_schema", specSchema.length > 0 ? JSON.stringify(specSchema) : "")
@@ -324,11 +418,7 @@ function CategoryForm({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-medium text-violet-800/70 block mb-1">Category Name <span className="text-destructive">*</span></label>
-            <Input value={catName} onChange={(e) => handleNameChange(e.target.value)} placeholder="e.g. Gaming Laptop" required className="bg-white/80" />
-          </div>
-          <div>
-            <label className="text-xs font-medium text-violet-800/70 block mb-1">Slug <span className="text-destructive">*</span></label>
-            <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="gaming_laptop" required className="bg-white/80 font-mono text-sm" />
+            <Input value={catName} onChange={(e) => handleNameChange(e.target.value)} placeholder="e.g. Gaming Laptop" required className="bg-white/80 w-80" />
           </div>
         </div>
       </div>
@@ -344,11 +434,23 @@ function CategoryForm({
             <label className="text-xs font-medium text-blue-800/70 block mb-1">Parent Category</label>
             <select
               value={parentUuid}
-              onChange={(e) => setParentUuid(e.target.value)}
+              onChange={(e) => {
+                if (formMode === 'create') {
+                  const newParentUuid = e.target.value
+                  const newParent = categories.find((c) => c.uuid === newParentUuid)
+                  setParentSlug(newParent?.slug ?? "")
+                  setParentUuid(newParentUuid)
+                } else {
+                  const newParentUuid = e.target.value
+                  const newParent = categories.find((c) => c.uuid === newParentUuid)
+                  setParentSlug(newParent?.slug ?? "")
+                  setParentUuid(newParentUuid)
+                }
+              }}
               className="flex h-9 w-full rounded-md border border-blue-200 bg-white/80 px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-400"
             >
               <option value="">— Root (no parent) —</option>
-              {parentOptions.map((c) => (
+              {categories.map((c) => (
                 <option key={c.uuid} value={c.uuid}>
                   {"  ".repeat(c.level ?? 0)}{c.path_string ?? c.cat_name}
                 </option>
@@ -365,6 +467,36 @@ function CategoryForm({
               <Input value={iconUrl} onChange={(e) => setIconUrl(e.target.value)} placeholder="https://..." className="bg-white/80" />
             </div>
           </div>
+        </div>
+        <div className="mt-3">
+          <label className="text-xs font-medium text-blue-800/70 block mb-1">Slug <span className="text-destructive">*</span></label>
+          {parentUuid ? (
+            <div className="flex flex-col gap-1">
+              <div className="px-3 py-2 rounded-md border border-input bg-muted/60 text-sm font-mono text-muted-foreground select-none break-all min-h-9 h-auto">
+                {parentSlug}
+              </div>
+              <div className="flex items-center justify-center text-muted-foreground text-xs font-semibold">+</div>
+              <textarea
+                value={childSlug}
+                onChange={(e) => setChildSlug(e.target.value)}
+                placeholder="child_slug"
+                required
+                rows={1}
+                className="flex w-full rounded-md border border-input bg-white/80 px-3 py-2 text-sm font-mono shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none overflow-hidden"
+                style={{ fieldSizing: "content" } as React.CSSProperties}
+              />
+            </div>
+          ) : (
+            <textarea
+              value={childSlug}
+              onChange={(e) => setChildSlug(e.target.value)}
+              placeholder="gaming_laptop"
+              required
+              rows={1}
+              className="flex w-full rounded-md border border-input bg-white/80 px-3 py-2 text-sm font-mono shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none overflow-hidden"
+              style={{ fieldSizing: "content" } as React.CSSProperties}
+            />
+          )}
         </div>
       </div>
 
@@ -416,7 +548,7 @@ function CategoryForm({
         </DialogClose>
         <Button
           onClick={handleSubmit}
-          disabled={isPending || !catName || !slug}
+          disabled={isPending || !catName && (!childSlug || !slug)}
           className="bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white border-0 shadow"
         >
           {isPending && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}

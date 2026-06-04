@@ -618,6 +618,7 @@ export async function createCategory(formData: FormData) {
   const supabase = await createClient()
 
   const cat_name = formData.get('cat_name') as string
+  const full_slug = formData.get('full_slug') as string || null
   const slug = formData.get('slug') as string
   const parent_uuid = (formData.get('parent_uuid') as string) || null
   const icon_url = (formData.get('icon_url') as string) || null
@@ -638,11 +639,17 @@ export async function createCategory(formData: FormData) {
     if (parent) {
       path = parent.path ? `${parent.path}.${slug}` : slug
       path_string = parent.path_string
-        ? `${parent.path_string}.${cat_name}`
-        : cat_name
+        ? `${parent.path_string}.${slug}`
+        : slug
       level = (parent.level ?? 0) + 1
-    }
+    } 
+  } else {
+    path = slug
+    path_string = slug
+    level = 1
   }
+
+  console.log(full_slug, cat_name, path, path_string, level)
 
   const spec_schema = spec_schema_raw ? JSON.parse(spec_schema_raw) : null
 
@@ -650,7 +657,7 @@ export async function createCategory(formData: FormData) {
     .from('categories')
     .insert({
       cat_name,
-      slug,
+      slug: parent_uuid ? full_slug : slug,
       path,
       path_string,
       level,
@@ -704,10 +711,14 @@ export async function updateCategory(formData: FormData) {
     if (parent) {
       path = parent.path ? `${parent.path}.${slug}` : slug
       path_string = parent.path_string
-        ? `${parent.path_string}.${cat_name}`
-        : cat_name
+        ? `${parent.path_string}.${slug}`
+        : slug
       level = (parent.level ?? 0) + 1
     }
+  } else {
+    path = slug
+    path_string = slug
+    level = 1
   }
 
   const spec_schema = spec_schema_raw ? JSON.parse(spec_schema_raw) : null
