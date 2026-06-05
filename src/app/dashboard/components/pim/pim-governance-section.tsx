@@ -1,317 +1,358 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, useTransition } from "react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/dialog"
-import { Check, X, Globe, Lock, Unlock, FileCode, Tag, Building2, ChevronRight, Info } from "lucide-react"
+import {
+  Store, ChevronRight, Loader2, Globe, Package, GitFork,
+  Info, Check, Search, RefreshCw,
+} from "lucide-react"
+import {
+  fetchStorefrontsFull, fetchStorefrontCatalogState, setGlobalGrant,
+  type StorefrontFullRow, type StorefrontCatalogState, type GrantFlags,
+} from "../../pim-actions"
 
-// ─── Spec Schemas ─────────────────────────────────────────────────────────────
-interface CatSchema {
-  uuid: string
-  cat_name: string
-  level: number
-  path_string: string
-  field_count: number
-  inherited_count: number
-  tenant_override: boolean
+// ─── PIM permission metadata ──────────────────────────────────────────────────
+
+const EMPTY_FLAGS: GrantFlags = {
+  can_create_products: false, can_extend_categories: false, can_use_custom_specs: false,
+  can_manage_brands: false, can_export_products: false, requires_moderation: false,
 }
 
-const MOCK_SCHEMAS: CatSchema[] = [
-  { uuid: "c1", cat_name: "Electronics", level: 0, path_string: "Electronics", field_count: 4, inherited_count: 0, tenant_override: false },
-  { uuid: "c2", cat_name: "Smartphones", level: 1, path_string: "Electronics > Smartphones", field_count: 8, inherited_count: 4, tenant_override: true },
-  { uuid: "c3", cat_name: "Laptops", level: 1, path_string: "Electronics > Laptops", field_count: 10, inherited_count: 4, tenant_override: false },
-  { uuid: "c4", cat_name: "Home Appliances", level: 0, path_string: "Home Appliances", field_count: 3, inherited_count: 0, tenant_override: false },
-  { uuid: "c5", cat_name: "Refrigerators", level: 1, path_string: "Home Appliances > Refrigerators", field_count: 6, inherited_count: 3, tenant_override: true },
-  { uuid: "c6", cat_name: "Clothing", level: 0, path_string: "Clothing", field_count: 5, inherited_count: 0, tenant_override: false },
-  { uuid: "c7", cat_name: "Men's Wear", level: 1, path_string: "Clothing > Men's Wear", field_count: 7, inherited_count: 5, tenant_override: false },
-]
-
-// ─── Category Ownership ───────────────────────────────────────────────────────
-interface CatOwnership {
-  uuid: string
-  cat_name: string
-  level: number
-  is_global: boolean
-  tenant_can_add_sub: boolean
-  tenant_spec_override: boolean
-  assigned_tenants: number
+const FLAG_META: Record<keyof GrantFlags, { label: string; desc: string; danger?: boolean }> = {
+  can_create_products:   { label: "Create Products", desc: "Author new canonical products and list them" },
+  can_extend_categories: { label: "Extend Categories", desc: "Add subcategories under platform categories" },
+  can_use_custom_specs:  { label: "Custom Spec Fields", desc: "Define custom spec fields beyond schema defaults" },
+  can_manage_brands:     { label: "Manage Brands", desc: "Add or edit brands within platform brand schema" },
+  can_export_products:   { label: "Export Products", desc: "Export product data as CSV / JSON" },
+  requires_moderation:   { label: "Require Moderation", desc: "New products stay pending until platform approval", danger: true },
 }
 
-const MOCK_OWNERSHIP: CatOwnership[] = [
-  { uuid: "c1", cat_name: "Electronics", level: 0, is_global: true, tenant_can_add_sub: false, tenant_spec_override: false, assigned_tenants: 3 },
-  { uuid: "c2", cat_name: "Smartphones", level: 1, is_global: true, tenant_can_add_sub: true, tenant_spec_override: true, assigned_tenants: 2 },
-  { uuid: "c3", cat_name: "Laptops", level: 1, is_global: true, tenant_can_add_sub: false, tenant_spec_override: false, assigned_tenants: 2 },
-  { uuid: "c4", cat_name: "Home Appliances", level: 0, is_global: true, tenant_can_add_sub: false, tenant_spec_override: false, assigned_tenants: 1 },
-  { uuid: "c5", cat_name: "Refrigerators", level: 1, is_global: true, tenant_can_add_sub: true, tenant_spec_override: true, assigned_tenants: 1 },
-  { uuid: "c6", cat_name: "Clothing", level: 0, is_global: true, tenant_can_add_sub: false, tenant_spec_override: false, assigned_tenants: 1 },
-]
-
-// ─── Brand Claims ─────────────────────────────────────────────────────────────
-interface BrandClaim {
-  id: string
-  tenant_name: string
-  brand_name: string
-  reason: string
-  submitted_at: string
-  status: "pending" | "approved" | "rejected"
+const STATUS_STYLE: Record<string, string> = {
+  active:    "bg-emerald-500/10 text-emerald-700 border-emerald-200",
+  suspended: "bg-red-500/10 text-red-700 border-red-200",
+  pending:   "bg-amber-500/10 text-amber-700 border-amber-200",
 }
 
-const MOCK_CLAIMS: BrandClaim[] = [
-  { id: "bc-001", tenant_name: "Tech Bazaar", brand_name: "Samsung", reason: "Official Samsung distributor in Mongolia since 2018", submitted_at: "2025-05-20", status: "pending" },
-  { id: "bc-002", tenant_name: "Fashion Forward", brand_name: "Nike", reason: "Authorised Nike reseller — certificate attached", submitted_at: "2025-05-19", status: "pending" },
-  { id: "bc-003", tenant_name: "Home & Living", brand_name: "LG", reason: "LG Home partnership agreement", submitted_at: "2025-05-15", status: "approved" },
-  { id: "bc-004", tenant_name: "Gadget World", brand_name: "Apple", reason: "Reselling Apple products", submitted_at: "2025-05-10", status: "rejected" },
-]
+// ─── Main component ───────────────────────────────────────────────────────────
 
 export function PimGovernanceSection() {
-  const [schemas, setSchemas] = useState<CatSchema[]>(MOCK_SCHEMAS)
-  const [ownership, setOwnership] = useState<CatOwnership[]>(MOCK_OWNERSHIP)
-  const [claims, setClaims] = useState<BrandClaim[]>(MOCK_CLAIMS)
-  const [schemaDetailCat, setSchemaDetailCat] = useState<CatSchema | null>(null)
+  const [storefronts,  setStorefronts]  = useState<StorefrontFullRow[]>([])
+  const [loading,      setLoading]      = useState(true)
+  const [search,       setSearch]       = useState("")
+  const [selected,     setSelected]     = useState<StorefrontFullRow | null>(null)
+  const [catalogState, setCatalogState] = useState<StorefrontCatalogState | null>(null)
+  const [stateLoading, setStateLoading] = useState(false)
+  const [flags,        setFlags]        = useState<GrantFlags>(EMPTY_FLAGS)
+  const [saved,        setSaved]        = useState(false)
+  const [pending,      startTransition] = useTransition()
 
-  const toggleOverride = (uuid: string) => setSchemas(prev => prev.map(s => s.uuid === uuid ? { ...s, tenant_override: !s.tenant_override } : s))
-  const toggleOwnershipField = (uuid: string, field: keyof Pick<CatOwnership, "tenant_can_add_sub" | "tenant_spec_override">) =>
-    setOwnership(prev => prev.map(o => o.uuid === uuid ? { ...o, [field]: !o[field] } : o))
+  async function reload() {
+    setLoading(true)
+    try { setStorefronts(await fetchStorefrontsFull()) } finally { setLoading(false) }
+  }
 
-  const approveClaim = (id: string) => setClaims(prev => prev.map(c => c.id === id ? { ...c, status: "approved" } : c))
-  const rejectClaim = (id: string) => setClaims(prev => prev.map(c => c.id === id ? { ...c, status: "rejected" } : c))
+  useEffect(() => { reload() }, [])
 
-  const pendingCount = claims.filter(c => c.status === "pending").length
+  async function openStorefront(sf: StorefrontFullRow) {
+    setSelected(sf)
+    setFlags(sf.grant ?? EMPTY_FLAGS)
+    setCatalogState(null)
+    setStateLoading(true)
+    try {
+      const state = await fetchStorefrontCatalogState(sf.uuid)
+      setCatalogState(state)
+    } finally {
+      setStateLoading(false)
+    }
+  }
+
+  function saveGrant() {
+    if (!selected) return
+    startTransition(async () => {
+      await setGlobalGrant(selected.uuid, flags, selected.store_name ?? undefined)
+      setSaved(true); setTimeout(() => setSaved(false), 2500)
+      await reload()
+      setSelected(prev => prev ? { ...prev, grant: flags } : null)
+    })
+  }
+
+  const filtered = storefronts.filter(s =>
+    (s.store_name ?? "").toLowerCase().includes(search.toLowerCase()) ||
+    (s.business_name ?? "").toLowerCase().includes(search.toLowerCase()) ||
+    (s.slug ?? "").toLowerCase().includes(search.toLowerCase()) ||
+    (s.contact ?? "").toLowerCase().includes(search.toLowerCase())
+  )
+
+  const counts = {
+    active:    storefronts.filter(s => s.status === "active").length,
+    suspended: storefronts.filter(s => s.status === "suspended").length,
+    pending:   storefronts.filter(s => s.status === "pending").length,
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-start gap-3 rounded-lg border bg-blue-50/50 border-blue-200 p-3">
-        <Info className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
-        <p className="text-xs text-blue-700">
-          PIM Governance defines the rules tenants inherit. Spec schemas flow down the category hierarchy — child categories inherit parent fields. Tenants fill within your schema boundaries.
+    <div className="space-y-5">
+      {/* Info banner */}
+      <div className="flex items-start gap-3 rounded-lg border bg-violet-50/60 border-violet-200 p-3">
+        <Info className="h-4 w-4 text-violet-500 mt-0.5 shrink-0" />
+        <p className="text-xs text-violet-700">
+          Governance shows each storefront&apos;s catalog strategy: whether they inherit the platform category tree,
+          extend it with their own sub-categories, or maintain an entirely independent catalog.
+          Use the permission panel to control what each storefront can do within the PIM.
         </p>
       </div>
 
-      <Tabs defaultValue="specs">
-        <TabsList>
-          <TabsTrigger value="specs" className="flex items-center gap-1.5">
-            <FileCode className="h-3.5 w-3.5" /> Spec Schemas
-          </TabsTrigger>
-          <TabsTrigger value="ownership" className="flex items-center gap-1.5">
-            <Globe className="h-3.5 w-3.5" /> Category Ownership
-          </TabsTrigger>
-          <TabsTrigger value="claims" className="flex items-center gap-1.5">
-            <Tag className="h-3.5 w-3.5" /> Brand Claims
-            {pendingCount > 0 && <Badge className="ml-1 h-4 text-[10px] px-1 bg-amber-500 text-white">{pendingCount}</Badge>}
-          </TabsTrigger>
-        </TabsList>
-
-        {/* Spec Schemas Tab */}
-        <TabsContent value="specs" className="mt-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Category Spec Schemas</CardTitle>
-              <CardDescription>Global spec schemas inherited by all tenants. Tenants fill within these boundaries.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Level</TableHead>
-                    <TableHead className="text-center">Own Fields</TableHead>
-                    <TableHead className="text-center">Inherited</TableHead>
-                    <TableHead className="text-center">Tenant Override</TableHead>
-                    <TableHead className="text-right">Schema</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {schemas.map(s => (
-                    <TableRow key={s.uuid}>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <div style={{ width: s.level * 16 }} />
-                          {s.level > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground" />}
-                          <span className="text-sm font-medium">{s.cat_name}</span>
-                        </div>
-                        <p className="text-xs text-muted-foreground ml-1">{s.path_string}</p>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="text-xs">{s.level === 0 ? "Root" : `L${s.level}`}</Badge>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Badge variant="secondary" className="text-xs">{s.field_count}</Badge>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        {s.inherited_count > 0
-                          ? <Badge variant="outline" className="text-xs text-muted-foreground">{s.inherited_count}</Badge>
-                          : <span className="text-xs text-muted-foreground">—</span>}
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Switch checked={s.tenant_override} onCheckedChange={() => toggleOverride(s.uuid)} />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setSchemaDetailCat(s)}>
-                          View Schema
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+      {/* KPI row */}
+      <div className="grid grid-cols-3 gap-4">
+        {[
+          { label: "Active",    value: counts.active,    color: "emerald" },
+          { label: "Suspended", value: counts.suspended, color: "red"     },
+          { label: "Pending",   value: counts.pending,   color: "amber"   },
+        ].map(({ label, value, color }) => (
+          <Card key={label}>
+            <CardContent className="pt-4 pb-3">
+              <p className="text-xs text-muted-foreground">{label}</p>
+              <p className={`text-2xl font-bold text-${color}-600`}>{value}</p>
             </CardContent>
           </Card>
-        </TabsContent>
+        ))}
+      </div>
 
-        {/* Category Ownership Tab */}
-        <TabsContent value="ownership" className="mt-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Category Ownership</CardTitle>
-              <CardDescription>Define which categories are platform-global vs tenant-customisable.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Category</TableHead>
-                    <TableHead className="text-center">Ownership</TableHead>
-                    <TableHead className="text-center">Tenants Can Add Sub</TableHead>
-                    <TableHead className="text-center">Tenants Can Override Specs</TableHead>
-                    <TableHead className="text-center">Assigned Tenants</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {ownership.map(o => (
-                    <TableRow key={o.uuid}>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <div style={{ width: o.level * 16 }} />
-                          {o.level > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground" />}
-                          <span className="text-sm font-medium">{o.cat_name}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          {o.is_global
-                            ? <><Lock className="h-3.5 w-3.5 text-blue-500" /><span className="text-xs text-blue-600 font-medium">Platform</span></>
-                            : <><Unlock className="h-3.5 w-3.5 text-muted-foreground" /><span className="text-xs text-muted-foreground">Tenant</span></>
-                          }
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Switch checked={o.tenant_can_add_sub} onCheckedChange={() => toggleOwnershipField(o.uuid, "tenant_can_add_sub")} />
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Switch checked={o.tenant_spec_override} onCheckedChange={() => toggleOwnershipField(o.uuid, "tenant_spec_override")} />
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Badge variant="secondary" className="text-xs">{o.assigned_tenants}</Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
+      {/* Storefront list */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between pb-4">
+          <div>
+            <CardTitle className="text-base">Storefront Catalog States</CardTitle>
+            <CardDescription className="mt-0.5">Click a storefront to view its catalog strategy and configure PIM permissions.</CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search storefronts…"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="w-56 h-8 text-sm pl-8"
+              />
+            </div>
+            <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={reload} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {loading ? (
+            <div className="flex items-center justify-center h-28 text-muted-foreground gap-2 text-sm">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="text-center text-muted-foreground py-12 text-sm">No storefronts found.</div>
+          ) : (
+            <div className="divide-y">
+              {filtered.map(sf => {
+                const grantCount = sf.grant ? Object.values(sf.grant).filter(Boolean).length : 0
+                const isSelected = selected?.uuid === sf.uuid
+                return (
+                  <button
+                    key={sf.uuid}
+                    onClick={() => openStorefront(sf)}
+                    className={`w-full flex items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-slate-50 ${
+                      isSelected ? "bg-violet-50/70 border-l-2 border-violet-500" : ""
+                    }`}
+                  >
+                    {/* Avatar */}
+                    <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-500 flex items-center justify-center shrink-0 shadow-sm">
+                      {sf.thumbnail_url ? (
+                        <img src={sf.thumbnail_url} alt="" className="h-9 w-9 rounded-xl object-cover" onError={e => { (e.target as HTMLImageElement).style.display = "none" }} />
+                      ) : (
+                        <Store className="h-4 w-4 text-white" />
+                      )}
+                    </div>
 
-        {/* Brand Claims Tab */}
-        <TabsContent value="claims" className="mt-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Brand Claim Requests</CardTitle>
-              <CardDescription>Tenants request to "own" a brand. You approve or reject the claim.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Storefront</TableHead>
-                    <TableHead>Brand</TableHead>
-                    <TableHead>Reason</TableHead>
-                    <TableHead>Submitted</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {claims.map(claim => (
-                    <TableRow key={claim.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-                          <span className="text-sm font-medium">{claim.tenant_name}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell><Badge variant="outline" className="text-xs font-medium">{claim.brand_name}</Badge></TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-48 truncate">{claim.reason}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{claim.submitted_at}</TableCell>
-                      <TableCell>
-                        {claim.status === "pending" && <Badge className="text-xs bg-amber-500/10 text-amber-700 border-amber-200" variant="outline">Pending</Badge>}
-                        {claim.status === "approved" && <Badge className="text-xs bg-emerald-500/10 text-emerald-700 border-emerald-200" variant="outline">Approved</Badge>}
-                        {claim.status === "rejected" && <Badge className="text-xs bg-red-500/10 text-red-700 border-red-200" variant="outline">Rejected</Badge>}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {claim.status === "pending" ? (
-                          <div className="flex items-center justify-end gap-1">
-                            <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700" onClick={() => approveClaim(claim.id)}>
-                              <Check className="h-3 w-3 mr-1" /> Approve
-                            </Button>
-                            <Button variant="outline" size="sm" className="h-7 text-xs text-red-600 border-red-200 hover:bg-red-50" onClick={() => rejectClaim(claim.id)}>
-                              <X className="h-3 w-3 mr-1" /> Reject
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
+                    {/* Identity */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-slate-800 truncate">
+                          {sf.store_name ?? sf.business_name ?? "—"}
+                        </span>
+                        <Badge className={`text-[10px] border ${STATUS_STYLE[sf.status]}`} variant="outline">
+                          {sf.status}
+                        </Badge>
+                        <Badge variant="outline" className="text-[10px] capitalize">{sf.membership_type ?? "starter"}</Badge>
+                      </div>
+                      <div className="flex items-center gap-3 mt-0.5">
+                        <span className="text-xs text-muted-foreground font-mono">/{sf.slug ?? "—"}</span>
+                        {sf.admin && (
+                          <span className="text-xs text-muted-foreground">
+                            Admin: {sf.admin.name ?? sf.admin.login_name}
+                          </span>
                         )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+                      </div>
+                    </div>
 
-      {/* Schema Detail Dialog */}
-      {schemaDetailCat && (
-        <Dialog open={!!schemaDetailCat} onOpenChange={o => { if (!o) setSchemaDetailCat(null) }}>
-          <DialogContent className="max-w-lg">
+                    {/* Catalog mode chip */}
+                    <div className="shrink-0 hidden sm:flex flex-col items-end gap-1">
+                      {sf.grant ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
+                          <Globe className="h-3 w-3" /> Inherits Platform
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">
+                          <Package className="h-3 w-3" /> No Global Grant
+                        </span>
+                      )}
+                      <span className="text-[10px] text-muted-foreground">{grantCount}/6 permissions</span>
+                    </div>
+
+                    <ChevronRight className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform ${isSelected ? "rotate-90" : ""}`} />
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Catalog state + permissions dialog */}
+      {selected && (
+        <Dialog open={!!selected} onOpenChange={o => { if (!o) setSelected(null) }}>
+          <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <FileCode className="h-4 w-4" /> {schemaDetailCat.cat_name} — Spec Schema
+              <DialogTitle className="flex items-center gap-2.5">
+                <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-500 flex items-center justify-center">
+                  <Store className="h-4 w-4 text-white" />
+                </div>
+                {selected.store_name ?? selected.business_name}
+                <Badge className={`text-[10px] border ml-1 ${STATUS_STYLE[selected.status]}`} variant="outline">
+                  {selected.status}
+                </Badge>
               </DialogTitle>
             </DialogHeader>
-            <div className="space-y-2 py-2">
-              <p className="text-xs text-muted-foreground">{schemaDetailCat.path_string}</p>
-              <div className="rounded-md border divide-y text-sm">
-                {[
-                  { key: "brand", label: "Brand", type: "select", required: true, source: "inherited" },
-                  { key: "color", label: "Color", type: "multi-select", required: false, source: "inherited" },
-                  { key: "warranty_months", label: "Warranty (months)", type: "number", required: false, source: "own" },
-                  ...Array.from({ length: Math.max(0, schemaDetailCat.field_count - 3) }, (_, i) => ({
-                    key: `field_${i}`, label: `Spec Field ${i + 4}`, type: "text", required: false, source: "own" as const,
-                  })),
-                ].map(field => (
-                  <div key={field.key} className="flex items-center justify-between px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium">{field.label}</span>
-                      {field.required && <Badge className="text-[10px] h-4 px-1 bg-blue-500/10 text-blue-700 border-blue-200" variant="outline">required</Badge>}
-                      {field.source === "inherited" && <Badge variant="outline" className="text-[10px] h-4 px-1 text-muted-foreground">inherited</Badge>}
+
+            {/* ── Catalog State ── */}
+            <div className="space-y-3">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest">Catalog Strategy</p>
+              {stateLoading ? (
+                <div className="flex items-center justify-center h-16 text-muted-foreground gap-2 text-sm">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading catalog state…
+                </div>
+              ) : catalogState ? (
+                <div className="grid grid-cols-2 gap-3">
+                  {/* Inherited */}
+                  <div className="rounded-xl border bg-indigo-50/50 border-indigo-100 p-4">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Globe className="h-4 w-4 text-indigo-500" />
+                      <span className="text-xs font-semibold text-indigo-700">Platform Catalog</span>
                     </div>
-                    <span className="text-xs text-muted-foreground font-mono">{field.type}</span>
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Total platform cats</span>
+                        <span className="font-semibold text-indigo-700">{catalogState.platform_total}</span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Accessible via grants</span>
+                        <span className="font-semibold text-indigo-700">{catalogState.inherited_count}</span>
+                      </div>
+                      <div className="h-1.5 bg-indigo-100 rounded-full overflow-hidden mt-2">
+                        <div
+                          className="h-full bg-indigo-500 rounded-full transition-all"
+                          style={{ width: catalogState.platform_total > 0 ? `${Math.min(100, (catalogState.inherited_count / catalogState.platform_total) * 100)}%` : "0%" }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Own catalog */}
+                  <div className="rounded-xl border bg-violet-50/50 border-violet-100 p-4">
+                    <div className="flex items-center gap-2 mb-2">
+                      <GitFork className="h-4 w-4 text-violet-500" />
+                      <span className="text-xs font-semibold text-violet-700">Own / Extended Catalog</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Own root categories</span>
+                        <span className="font-semibold text-violet-700">{catalogState.own_root}</span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Platform extensions</span>
+                        <span className="font-semibold text-violet-700">{catalogState.own_extended}</span>
+                      </div>
+                      <div className="flex justify-between text-xs border-t pt-1.5 mt-1.5">
+                        <span className="text-muted-foreground font-medium">Total own</span>
+                        <span className="font-bold text-violet-800">{catalogState.own_total}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Own categories list */}
+                  {catalogState.categories_own.length > 0 && (
+                    <div className="col-span-2 rounded-xl border bg-slate-50/70 p-3 max-h-36 overflow-y-auto">
+                      <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Own categories</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {catalogState.categories_own.map(c => (
+                          <span key={c.uuid} className="inline-flex items-center gap-1 text-xs bg-white border border-slate-200 rounded-full px-2.5 py-0.5 text-slate-700 shadow-sm">
+                            {c.cat_name ?? "—"}
+                            {c.spec_field_count > 0 && (
+                              <span className="text-[9px] text-violet-500 font-semibold">{c.spec_field_count}f</span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {/* ── PIM Permissions ── */}
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest pt-2">PIM Permissions</p>
+              <div className="rounded-xl border divide-y bg-white">
+                {(Object.keys(FLAG_META) as Array<keyof GrantFlags>).map(flag => (
+                  <div key={flag} className="flex items-center justify-between px-4 py-3">
+                    <div className="flex-1 min-w-0 pr-4">
+                      <p className={`text-sm font-medium ${FLAG_META[flag].danger ? "text-red-700" : "text-slate-700"}`}>
+                        {FLAG_META[flag].label}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{FLAG_META[flag].desc}</p>
+                    </div>
+                    <Switch
+                      checked={flags[flag]}
+                      onCheckedChange={v => setFlags(prev => ({ ...prev, [flag]: v }))}
+                    />
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground pt-1">
-                Tenant override is <strong>{schemaDetailCat.tenant_override ? "enabled" : "disabled"}</strong> for this category.
-              </p>
+
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center gap-2">
+                  {saved && (
+                    <span className="flex items-center gap-1 text-xs text-emerald-600 font-medium">
+                      <Check className="h-3.5 w-3.5" /> Saved
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {Object.values(flags).filter(Boolean).length} of 6 enabled
+                  </span>
+                  <Button
+                    onClick={saveGrant}
+                    disabled={pending}
+                    className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white border-0"
+                  >
+                    {pending ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Saving…</> : "Save Permissions"}
+                  </Button>
+                </div>
+              </div>
             </div>
+
             <DialogFooter>
-              <DialogClose asChild><Button variant="outline">Close</Button></DialogClose>
-              <Button>Edit Schema</Button>
+              <DialogClose asChild>
+                <Button variant="outline">Close</Button>
+              </DialogClose>
             </DialogFooter>
           </DialogContent>
         </Dialog>

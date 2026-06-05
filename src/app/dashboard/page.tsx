@@ -13,13 +13,12 @@ import { CatalogueTreeSection } from "./components/catalogue-tree-section"
 import { ProductReviewsSection } from "./components/product-reviews-section"
 import { StorefrontsSection } from "./components/pim/storefronts-section"
 import { PimGovernanceSection } from "./components/pim/pim-governance-section"
-import { AccessPermissionsSection } from "./components/pim/access-permissions-section"
 import { PlatformHealthSection } from "./components/pim/platform-health-section"
 import { DashboardSection } from "./components/dashboard-section"
 import { DeliverySection } from "./components/delivery-section"
 import {
   Tag, Layers, GitBranch, Package, ShoppingCart, ListOrdered, Star,
-  Store, BookOpen, Shield, Activity, ChevronDown, ChevronRight,
+  Store, BookOpen, Activity, ChevronDown, ChevronRight,
   LayoutDashboard, Truck,
 } from "lucide-react"
 
@@ -27,18 +26,17 @@ const NATIVE_TABS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { key: "categories", label: "Categories", Icon: Tag },
   { key: "brands", label: "Brands", Icon: Layers },
-  { key: "catalogue", label: "Catalogue Tree", Icon: GitBranch },
   { key: "products", label: "Products", Icon: Package },
   { key: "orders", label: "Orders", Icon: ShoppingCart },
   { key: "order-items", label: "Order Items", Icon: ListOrdered },
   { key: "reviews", label: "Product Reviews", Icon: Star },
   { key: "delivery", label: "Central Delivery", Icon: Truck },
 ] as const
+// { key: "catalogue", label: "Catalogue Tree", Icon: GitBranch },
 
 const PIM_TABS = [
   { key: "pim-storefronts", label: "Storefronts", Icon: Store },
   { key: "pim-governance", label: "PIM Governance", Icon: BookOpen },
-  { key: "pim-access", label: "Access & Permissions", Icon: Shield },
   { key: "pim-health", label: "Platform Health", Icon: Activity },
 ] as const
 
@@ -47,12 +45,12 @@ type PimTabKey = (typeof PIM_TABS)[number]["key"]
 type ActiveTab = NativeTabKey | PimTabKey
 
 const SECTION_TITLES: Record<ActiveTab, string> = {
-  dashboard: "Platform Dashboard", delivery: "Central Delivery",
-  categories: "Categories", brands: "Brands", catalogue: "Catalogue Tree",
+  dashboard: "Platform Dashboard", delivery: "Central Delivery", categories: "Categories", brands: "Brands",
   products: "Products", orders: "Orders", "order-items": "Order Items", reviews: "Product Reviews",
   "pim-storefronts": "Storefronts", "pim-governance": "PIM Governance",
-  "pim-access": "Access & Permissions", "pim-health": "Platform Health",
+  "pim-health": "Platform Health",
 }
+// catalogue: "Catalogue Tree",
 
 export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard")
@@ -177,19 +175,19 @@ export default function DashboardPage() {
         <div className="p-6">
           {activeTab === "dashboard" && <DashboardSection />}
           {activeTab === "delivery" && <DeliverySection />}
-          {activeTab === "categories" && <CategoriesSection />}
+          {activeTab === "categories" && <CategoriesSection onSelectCategory={handleCategorySelect} />}
           {activeTab === "brands" && <BrandsSection />}
-          {activeTab === "catalogue" && <CatalogueTreeSection onSelectCategory={handleCategorySelect} />}
+          
           {activeTab === "products" && <ProductsSection selectedCategory={selectedCategory || undefined} onCategoryChange={setSelectedCategory} />}
           {activeTab === "orders" && <OrdersSection onSelectOrder={handleOrderSelect} />}
           {activeTab === "order-items" && <OrderItemsSection selectedOrder={selectedOrder || undefined} />}
           {activeTab === "reviews" && <ProductReviewsSection />}
           {activeTab === "pim-storefronts" && <StorefrontsSection />}
           {activeTab === "pim-governance" && <PimGovernanceSection />}
-          {activeTab === "pim-access" && <AccessPermissionsSection />}
           {activeTab === "pim-health" && <PlatformHealthSection />}
         </div>
       </main>
     </div>
   )
+  // {activeTab === "catalogue" && <CatalogueTreeSection onSelectCategory={handleCategorySelect} />}
 }

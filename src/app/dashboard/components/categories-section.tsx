@@ -12,10 +12,11 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
-import { Pencil, Trash2, ChevronRight, Loader2, Tag, FolderOpen, Link2, Plus } from "lucide-react"
+import { Pencil, Trash2, ChevronRight, Loader2, Tag, FolderOpen, Link2, Plus, Package } from "lucide-react"
 import { BrandLogo } from "@/components/brand-logo"
 import { createCategory, updateCategory, deleteCategory } from "../actions"
 import { SpecSchemaBuilder, type SpecNode } from "./spec-schema-builder"
+import { exit } from "process"
 
 interface Category {
   uuid: string
@@ -41,10 +42,11 @@ interface BrandCategoryLink {
   category_id: string
 }
 
-export function CategoriesSection() {
+export function CategoriesSection({ onSelectCategory }: { onSelectCategory?: (uuid: string) => void } = {}) {
   const [categories, setCategories] = useState<Category[]>([])
   const [brands, setBrands] = useState<Brand[]>([])
   const [brandLinks, setBrandLinks] = useState<BrandCategoryLink[]>([])
+  const [productCounts, setProductCounts] = useState<Map<string, number>>(new Map())
   const [loading, setLoading] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
   const [editingCat, setEditingCat] = useState<Category | null>(null)
@@ -88,11 +90,19 @@ export function CategoriesSection() {
 
   const fetchData = useCallback(async () => {
     const supabase = createClient()
-    const [catRes, brandRes, linkRes] = await Promise.all([
+    const [catRes, brandRes, linkRes, prodRes] = await Promise.all([
       supabase.from("categories").select("*").order("path"),
       supabase.from("brands").select("uuid, brand_name, slug, logo_url").order("brand_name"),
       supabase.from("brand_categories").select("brand_id, category_id"),
+      supabase.from("products").select("category_path"),
     ])
+    const counts = new Map<string, number>()
+    for (const p of prodRes.data ?? []) {
+      const cp = p.category_path as string | null
+      if (cp) counts.set(cp, (counts.get(cp) || 0) + 1)
+    }
+    setProductCounts(counts)
+    setCollapsedSet(new Set(catRes.data?.map((cat) => cat.uuid) || []))
     setCategories(catRes.data ?? [])
     setBrands(brandRes.data ?? [])
     setBrandLinks(linkRes.data ?? [])
@@ -116,11 +126,21 @@ export function CategoriesSection() {
     [brandLinks, brands]
   )
 
+  const getProductCountForCategory = useCallback((cat: Category): number => {
+    const catPath = cat.path ?? ""
+    let total = 0
+    for (const [path, count] of productCounts.entries()) {
+      if (path === catPath || path.startsWith(catPath + ".")) total += count
+    }
+    return total
+  }, [productCounts])
+
   const LEVEL_COLORS = [
-    "bg-violet-100 text-violet-700 border-violet-200",
-    "bg-blue-100 text-blue-700 border-blue-200",
-    "bg-cyan-100 text-cyan-700 border-cyan-200",
-    "bg-teal-100 text-teal-700 border-teal-200",
+    "bg-violet-600 text-white border-violet-600",
+    "bg-violet-400 text-white border-violet-400",
+    "bg-violet-200 text-violet-700 border-violet-200",
+    "bg-violet-100 text-violet-500 border-violet-100",
+    "bg-violet-50 text-violet-400 border-violet-100",
   ]
 
   return (
@@ -163,6 +183,7 @@ export function CategoriesSection() {
                 <TableHead className="font-semibold">Name</TableHead>
                 <TableHead className="font-semibold">Path</TableHead>
                 <TableHead className="font-semibold">Level</TableHead>
+                <TableHead className="font-semibold">Products</TableHead>
                 <TableHead className="font-semibold">Brands</TableHead>
                 <TableHead className="font-semibold">Spec</TableHead>
                 <TableHead className="text-right font-semibold">Actions</TableHead>
@@ -171,7 +192,7 @@ export function CategoriesSection() {
             <TableBody>
               {categories.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
                     No categories yet.
                   </TableCell>
                 </TableRow>
@@ -212,7 +233,7 @@ export function CategoriesSection() {
                         </div>
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground font-mono">
-                        {cat.path_string ?? cat.path}
+                        {cat.path_string?.split('.')[(cat.level as number) - 1]}
                       </TableCell>
                       <TableCell>
                         <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${levelColor}`}>
@@ -220,16 +241,20 @@ export function CategoriesSection() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        <div className="flex flex-wrap gap-1.5">
-                          {catBrands.length === 0 ? (
+                        {(() => {
+                          const count = getProductCountForCategory(cat)
+                          return count > 0 ? (
+                            <Badge variant="secondary" className="text-xs gap-1">
+                              <Package className="h-3 w-3" />
+                              {count}
+                            </Badge>
+                          ) : (
                             <span className="text-xs text-muted-foreground">—</span>
-                          ) : catBrands.map((b) => (
-                            <div key={b.uuid} className="flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 rounded-full pl-0.5 pr-2 py-0.5">
-                              <BrandLogo slug={b.slug} name={b.brand_name} logoUrl={b.logo_url} size="sm" />
-                              <span className="text-xs text-indigo-700 font-medium leading-none">{b.brand_name}</span>
-                            </div>
-                          ))}
-                        </div>
+                          )
+                        })()}
+                      </TableCell>
+                      <TableCell>
+                        <BrandsDialog brands={catBrands} />
                       </TableCell>
                       <TableCell>
                         {cat.spec_schema && Array.isArray(cat.spec_schema) && cat.spec_schema.length > 0 ? (
@@ -242,6 +267,17 @@ export function CategoriesSection() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {onSelectCategory && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 hover:bg-violet-50 hover:text-violet-600"
+                              onClick={() => onSelectCategory(cat.uuid)}
+                              title="View category products"
+                            >
+                              <Package className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"
@@ -296,6 +332,35 @@ export function CategoriesSection() {
   )
 }
 
+// ─── Brands Dialog ──────────────────────────────────────────────────────────
+function BrandsDialog({ brands }: { brands: Brand[] }) {
+  const [open, setOpen] = useState(false)
+  if (brands.length === 0) return <span className="text-xs text-muted-foreground">—</span>
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" className="h-6 text-xs gap-1.5 px-2 border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+          <Link2 className="h-3 w-3" />
+          {brands.length} brand{brands.length !== 1 ? "s" : ""}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Linked Brands ({brands.length})</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-2 max-h-72 overflow-y-auto">
+          {brands.map((b) => (
+            <div key={b.uuid} className="flex items-center gap-2.5 p-2 rounded-lg bg-indigo-50 border border-indigo-100">
+              <BrandLogo slug={b.slug} name={b.brand_name} logoUrl={b.logo_url} size="sm" />
+              <span className="text-sm font-medium text-indigo-800">{b.brand_name}</span>
+            </div>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 // ─── Category Form (Create / Edit) ──────────────────────────────────────────
 function CategoryForm({
   formMode,
@@ -330,6 +395,7 @@ function CategoryForm({
     const existingSlug = existing.slug ?? ""
     return existingSlug.startsWith(prefix) ? existingSlug.slice(prefix.length) : existingSlug
   });
+
   const [parentUuid, setParentUuid] = useState(() => {
     if (parentCategory) {
       return parentCategory.uuid
@@ -382,6 +448,7 @@ function CategoryForm({
   }
 
   const handleSubmit = () => {
+
     const fd = new FormData()
     if (existing) fd.set("uuid", existing.uuid)
     fd.set("cat_name", catName)

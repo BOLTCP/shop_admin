@@ -381,3 +381,369 @@ export async function fetchDeliveryAnalytics() {
   const totalFees = rows.reduce((s, r) => s + Number(r.fee || 0), 0)
   return { byStatus, platform, storefront, totalFees, total: rows.length }
 }
+
+// ─── Storefront CRUD ─────────────────────────────────────────────────────────
+//
+// Relational chain:
+//   auth.users (Supabase auth)
+//     └─ profiles          (profiles.uuid = auth.users.id)
+//          └─ storefront_members  (role_key='owner', is_active=true)
+//               └─ store_front    (the tenant storefront record)
+//
+// NOTE: To add banner_url / description / tagline / is_featured / images_url
+// columns to store_front (required by Task 6 mobile), run the following SQL:
+//
+//   ALTER TABLE store_front
+//     ADD COLUMN IF NOT EXISTS banner_url        text,
+//     ADD COLUMN IF NOT EXISTS description       text,
+//     ADD COLUMN IF NOT EXISTS tagline           text,
+//     ADD COLUMN IF NOT EXISTS is_featured       boolean DEFAULT false,
+//     ADD COLUMN IF NOT EXISTS images_url        text[];
+//
+// Until then these fields are stored in `docs` as JSON.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type StorefrontAdminProfile = {
+  uuid: string
+  name: string | null
+  surname: string | null
+  login_name: string
+  phone_number: string | null
+  account_type: string | null
+}
+
+export type StorefrontFullRow = StorefrontRow & {
+  admin: StorefrontAdminProfile | null
+  admin_member_uuid: string | null
+}
+
+/** Fetch storefronts with their owner profile pulled via storefront_members. */
+export async function fetchStorefrontsFull(): Promise<StorefrontFullRow[]> {
+  const supabase = await createClient()
+
+  const [sfBase, membersRes] = await Promise.all([
+    fetchStorefronts(),
+    supabase
+      .from('storefront_members')
+      .select('uuid, storefront_uuid, user_uuid, role_key, is_active')
+      .eq('role_key', 'owner')
+      .eq('is_active', true),
+  ])
+
+  // owner map: storefront_uuid → { memberUuid, userUuid }
+  const ownerMap = new Map<string, { memberUuid: string; userUuid: string }>()
+  for (const m of membersRes.data ?? []) {
+    if (m.storefront_uuid && m.user_uuid && !ownerMap.has(m.storefront_uuid)) {
+      ownerMap.set(m.storefront_uuid, { memberUuid: m.uuid, userUuid: m.user_uuid })
+    }
+  }
+
+  const allUserUuids = Array.from(new Set(Array.from(ownerMap.values()).map(v => v.userUuid)))
+  const profileMap = new Map<string, StorefrontAdminProfile>()
+  if (allUserUuids.length > 0) {
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('uuid, name, surname, login_name, phone_number, account_type')
+      .in('uuid', allUserUuids)
+    for (const p of profiles ?? []) profileMap.set(p.uuid, p as StorefrontAdminProfile)
+  }
+
+  return sfBase.map(s => {
+    const ownerInfo = ownerMap.get(s.uuid)
+    const profile = ownerInfo ? (profileMap.get(ownerInfo.userUuid) ?? null) : null
+    return { ...s, admin: profile, admin_member_uuid: ownerInfo?.memberUuid ?? null }
+  })
+}
+
+/**
+ * Create a new storefront and register the given profile user as its owner.
+ * The admin_user_uuid must correspond to an existing auth.user / profile record.
+ */
+export async function createStorefront(formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not authenticated')
+
+  const store_name       = formData.get('store_name') as string
+  const business_name    = (formData.get('business_name') as string) || null
+  const slug             = formData.get('slug') as string
+  const contact          = (formData.get('contact') as string) || null
+  const membership_type  = ((formData.get('membership_type') as string) || 'starter') as 'starter' | 'pro'
+  const admin_user_uuid  = (formData.get('admin_user_uuid') as string) || null
+
+  if (admin_user_uuid) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('uuid, account_type')
+      .eq('uuid', admin_user_uuid)
+      .maybeSingle()
+    if (!profile) throw new Error('Admin profile not found — the user must have a profiles record (uuid = auth.user.id).')
+  }
+
+  const { data: sf, error: sfErr } = await supabase
+    .from('store_front')
+    .insert({ store_name, business_name, slug, contact, membership_type, status: 'pending' })
+    .select('uuid')
+    .single()
+  if (sfErr) throw new Error(sfErr.message)
+
+  if (admin_user_uuid && sf) {
+    const { error: memErr } = await supabase.from('storefront_members').insert({
+      uuid: crypto.randomUUID(),
+      storefront_uuid: sf.uuid,
+      user_uuid: admin_user_uuid,
+      role_key: 'owner',
+      is_active: true,
+      invited_by: null,
+    })
+    if (memErr) throw new Error(`Storefront created but failed to register owner: ${memErr.message}`)
+
+    // Promote profile account_type → store_front_member if still 'customer'
+    await supabase
+      .from('profiles')
+      .update({ account_type: 'store_front_member' })
+      .eq('uuid', admin_user_uuid)
+      .eq('account_type', 'customer')
+  }
+
+  await logAudit(supabase, {
+    action: 'CREATE', entity_type: 'Storefront',
+    entity_name: store_name, entity_uuid: sf.uuid, storefront_uuid: sf.uuid,
+  })
+  revalidatePath('/dashboard')
+  return sf
+}
+
+/** Update storefront core metadata. */
+export async function updateStorefront(formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not authenticated')
+
+  const uuid             = formData.get('uuid') as string
+  const store_name       = (formData.get('store_name') as string) || null
+  const business_name    = (formData.get('business_name') as string) || null
+  const slug             = (formData.get('slug') as string) || null
+  const contact          = (formData.get('contact') as string) || null
+  const membership_type  = formData.get('membership_type') as 'starter' | 'pro' | null
+  const thumbnail_url    = (formData.get('thumbnail_url') as string) || null
+
+  const { error } = await supabase.from('store_front').update({
+    store_name, business_name, slug, contact, thumbnail_url,
+    ...(membership_type ? { membership_type } : {}),
+  }).eq('uuid', uuid)
+  if (error) throw new Error(error.message)
+
+  await logAudit(supabase, {
+    action: 'UPDATE', entity_type: 'Storefront',
+    entity_name: store_name, entity_uuid: uuid, storefront_uuid: uuid,
+  })
+  revalidatePath('/dashboard')
+}
+
+/**
+ * Hard-delete a storefront. Deactivates all members & grants first.
+ * In production prefer setStorefrontStatus(uuid, 'suspended') instead.
+ */
+export async function deleteStorefront(uuid: string, name?: string) {
+  const supabase = await createClient()
+  await supabase.from('storefront_members').update({ is_active: false }).eq('storefront_uuid', uuid)
+  await supabase.from('storefront_pim_grants').update({ is_active: false }).eq('storefront_uuid', uuid)
+  const { error } = await supabase.from('store_front').delete().eq('uuid', uuid)
+  if (error) throw new Error(error.message)
+  await logAudit(supabase, { action: 'DELETE', entity_type: 'Storefront', entity_name: name, entity_uuid: uuid, storefront_uuid: uuid })
+  revalidatePath('/dashboard')
+}
+
+// ─── Storefront member management ────────────────────────────────────────────
+
+export type StorefrontMemberRow = {
+  uuid: string
+  user_uuid: string | null
+  role_key: string | null
+  is_active: boolean | null
+  created_at: string | null
+  profile: StorefrontAdminProfile | null
+}
+
+export async function fetchStorefrontMembers(storefrontUuid: string): Promise<StorefrontMemberRow[]> {
+  const supabase = await createClient()
+  const { data: members } = await supabase
+    .from('storefront_members')
+    .select('uuid, user_uuid, role_key, is_active, created_at')
+    .eq('storefront_uuid', storefrontUuid)
+    .order('created_at', { ascending: true })
+  if (!members || members.length === 0) return []
+
+  const userUuids = members.map(m => m.user_uuid).filter(Boolean) as string[]
+  const { data: profiles } = await supabase
+    .from('profiles')
+    .select('uuid, name, surname, login_name, phone_number, account_type')
+    .in('uuid', userUuids)
+  const profileMap = new Map((profiles ?? []).map(p => [p.uuid, p as StorefrontAdminProfile]))
+
+  return members.map(m => ({
+    ...m,
+    profile: m.user_uuid ? (profileMap.get(m.user_uuid) ?? null) : null,
+  }))
+}
+
+/** Add a user (by profile.uuid = auth.user.id) as a storefront member. */
+export async function addStorefrontMember(storefrontUuid: string, userUuid: string, roleKey: string) {
+  const supabase = await createClient()
+  const { data: profile } = await supabase.from('profiles').select('uuid').eq('uuid', userUuid).maybeSingle()
+  if (!profile) throw new Error('No profile found for that user UUID. The user must exist in auth.users and have a profiles record.')
+
+  const { data: existing } = await supabase
+    .from('storefront_members')
+    .select('uuid, is_active')
+    .eq('storefront_uuid', storefrontUuid)
+    .eq('user_uuid', userUuid)
+    .maybeSingle()
+
+  if (existing) {
+    await supabase.from('storefront_members').update({ is_active: true, role_key: roleKey }).eq('uuid', existing.uuid)
+  } else {
+    const { error } = await supabase.from('storefront_members').insert({
+      uuid: crypto.randomUUID(),
+      storefront_uuid: storefrontUuid,
+      user_uuid: userUuid,
+      role_key: roleKey,
+      is_active: true,
+      invited_by: null,
+    })
+    if (error) throw new Error(error.message)
+  }
+  revalidatePath('/dashboard')
+}
+
+export async function removeStorefrontMember(memberUuid: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.from('storefront_members').update({ is_active: false }).eq('uuid', memberUuid)
+  if (error) throw new Error(error.message)
+  revalidatePath('/dashboard')
+}
+
+// ─── Catalog governance state ─────────────────────────────────────────────────
+//
+// "Inherited" catalog  = platform categories (is_platform=true) the storefront
+//   can access via its PIM grants (global or per-category grants).
+//
+// "Own" catalog        = categories the storefront created themselves
+//   (created_by_storefront_uuid = storefront.uuid, is_platform=false).
+//
+// "Modified/referenced" = own categories whose path prefix matches an existing
+//   platform category path, meaning they extended or forked it.
+// ──────────────────────────────────────────────────────────────────────────────
+
+export type CatalogCategoryBrief = {
+  uuid: string
+  cat_name: string | null
+  path_string: string | null
+  level: number | null
+  is_platform: boolean
+  spec_field_count: number
+}
+
+export type StorefrontCatalogState = {
+  storefront_uuid: string
+  platform_total: number
+  inherited_count: number
+  own_total: number
+  own_extended: number
+  own_root: number
+  categories_own: CatalogCategoryBrief[]
+  grant: GrantFlags | null
+}
+
+export async function fetchStorefrontCatalogState(storefrontUuid: string): Promise<StorefrontCatalogState> {
+  const supabase = await createClient()
+
+  const [platformRes, ownRes, grantRes] = await Promise.all([
+    supabase
+      .from('categories')
+      .select('uuid, path', { count: 'exact' })
+      .eq('is_platform', true),
+    supabase
+      .from('categories')
+      .select('uuid, cat_name, path_string, level, is_platform, spec_schema, path')
+      .eq('created_by_storefront_uuid', storefrontUuid),
+    supabase
+      .from('storefront_pim_grants')
+      .select('*')
+      .eq('storefront_uuid', storefrontUuid)
+      .is('category_path', null)
+      .eq('is_active', true)
+      .maybeSingle(),
+  ])
+
+  const platformPaths = new Set((platformRes.data ?? []).map(c => String(c.path ?? '')))
+  const ownCats = ownRes.data ?? []
+
+  // "extended" = own cat whose path starts with a platform path prefix
+  const ownExtended = ownCats.filter(c => {
+    const p = String(c.path ?? '')
+    return Array.from(platformPaths).some(pp => pp && (p === pp || p.startsWith(pp + '.')))
+  }).length
+
+  const grant: GrantFlags | null = grantRes.data ? {
+    can_create_products:   grantRes.data.can_create_products,
+    can_extend_categories: grantRes.data.can_extend_categories,
+    can_use_custom_specs:  grantRes.data.can_use_custom_specs,
+    can_manage_brands:     grantRes.data.can_manage_brands,
+    can_export_products:   grantRes.data.can_export_products,
+    requires_moderation:   grantRes.data.requires_moderation,
+  } : null
+
+  // inherited_count: if global grant exists, they inherit all platform cats;
+  // otherwise count category-specific grants
+  let inheritedCount = 0
+  if (grant) {
+    inheritedCount = platformRes.count ?? 0
+  } else {
+    const { count } = await supabase
+      .from('storefront_pim_grants')
+      .select('*', { count: 'exact', head: true })
+      .eq('storefront_uuid', storefrontUuid)
+      .not('category_path', 'is', null)
+      .eq('is_active', true)
+    inheritedCount = count ?? 0
+  }
+
+  return {
+    storefront_uuid: storefrontUuid,
+    platform_total: platformRes.count ?? 0,
+    inherited_count: inheritedCount,
+    own_total: ownCats.length,
+    own_extended: ownExtended,
+    own_root: ownCats.length - ownExtended,
+    categories_own: ownCats.map(c => ({
+      uuid: c.uuid,
+      cat_name: c.cat_name,
+      path_string: c.path_string,
+      level: c.level,
+      is_platform: c.is_platform,
+      spec_field_count: Array.isArray(c.spec_schema) ? (c.spec_schema as unknown[]).length : 0,
+    })),
+    grant,
+  }
+}
+
+/** Fetch catalog states for all storefronts in one pass (used by governance table). */
+export async function fetchAllStorefrontCatalogStates(): Promise<StorefrontCatalogState[]> {
+  const supabase = await createClient()
+  const { data: sfs } = await supabase.from('store_front').select('uuid').order('created_at', { ascending: false })
+  if (!sfs || sfs.length === 0) return []
+  return Promise.all(sfs.map(s => fetchStorefrontCatalogState(s.uuid)))
+}
+
+/** Search profiles by login_name/name for the storefront admin picker. */
+export async function searchProfiles(query: string) {
+  const supabase = await createClient()
+  const { data } = await supabase
+    .from('profiles')
+    .select('uuid, name, surname, login_name, phone_number, account_type')
+    .or(`login_name.ilike.%${query}%,name.ilike.%${query}%,phone_number.ilike.%${query}%`)
+    .limit(20)
+  return data ?? []
+}

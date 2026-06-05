@@ -6,30 +6,39 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { Database } from '@/types/supabase';
 
 // ─── Products ────────────────────────────────────────────────────────────────
-export async function fetchProducts(selectedCategory?: string) {
+export async function fetchProducts(selectedCategory?: string, page = 0, pageSize = 30) {
   const supabase = await createClient()
-  
+
   if (!selectedCategory) {
-    return { category: null, catProducts: null };
+    return { category: null, catProducts: null, hasMore: false, totalCount: 0 };
   }
 
   const cat = await supabase.from('categories')
-    .select('cat_name, path_string')
+    .select('*')
     .eq('uuid', selectedCategory)
     .single()
-  
-  const products = await supabase.from('products')
-    .select(`
-      *,
-      brands (
-        brand_name,
-        slug,
-        logo_url
-      )
-    `)
-    .eq('category_path_string', cat.data?.path_string)
-  
-  return { category: cat, catProducts: products };
+
+  if (!cat.data) return { category: null, catProducts: null, hasMore: false, totalCount: 0 };
+
+  const catPath = cat.data.path as string | null
+  const from = page * pageSize
+
+  let query = supabase.from('products')
+    .select('*, brands(brand_name, slug, logo_url)', { count: 'exact' })
+
+  if (catPath) {
+    query = query.or(`category_path.eq.${catPath},category_path.like.${catPath}.%`)
+  }
+
+  const products = await query.range(from, from + pageSize - 1)
+
+  const totalCount = products.count ?? 0
+  return {
+    category: cat,
+    catProducts: products,
+    hasMore: from + pageSize < totalCount,
+    totalCount,
+  };
 }
 
 export async function fetchCategoryLineageSpecs(categoryUuid: string) {
@@ -692,6 +701,7 @@ export async function updateCategory(formData: FormData) {
   const uuid = formData.get('uuid') as string
   const cat_name = formData.get('cat_name') as string
   const slug = formData.get('slug') as string
+  const fullSlug = formData.get('full_slug') as string
   const parent_uuid = (formData.get('parent_uuid') as string) || null
   const icon_url = (formData.get('icon_url') as string) || null
   const spec_schema_raw = formData.get('spec_schema') as string | null
@@ -722,12 +732,12 @@ export async function updateCategory(formData: FormData) {
   }
 
   const spec_schema = spec_schema_raw ? JSON.parse(spec_schema_raw) : null
-
+  
   const { error } = await supabase
     .from('categories')
     .update({
       cat_name,
-      slug,
+      slug: fullSlug,
       path,
       path_string,
       level,

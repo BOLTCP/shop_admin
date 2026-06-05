@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, type ReactNode } from "react"
+import { useState, useEffect, useRef, useCallback, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,7 +10,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
-import { ChevronUp, ChevronDown, Search, X, Package } from "lucide-react"
+import { ChevronUp, ChevronDown, Search, X, Package, Loader2 } from "lucide-react"
 import { BrandLogo } from "@/components/brand-logo"
 import { createProduct, updateProduct, deleteProduct, fetchProducts, createProductImage, getProductImages, selectThumbnail, fetchBrands, fetchCategoryLineageSpecs } from "../actions"
 import { createClient } from "@/lib/supabase/client"
@@ -52,6 +52,12 @@ export function ProductsSection({
   const [searchResults, setSearchResults] = useState<CategorySearchItem[]>([])
   const [searchOpen, setSearchOpen] = useState(false)
   const searchRef = useRef<HTMLDivElement>(null)
+  const PAGE_SIZE = 30
+  const [hasMore, setHasMore] = useState(false)
+  const [totalCount, setTotalCount] = useState(0)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const loadedPagesRef = useRef(0)
 
   useEffect(() => {
     setEffectiveCategory(selectedCategory)
@@ -98,16 +104,45 @@ export function ProductsSection({
     setSearchOpen(false)
   }
 
+  const loadProducts = useCallback(async (catId: string | undefined, reset: boolean) => {
+    if (!catId) {
+      if (reset) { setProducts(null); setRecievedCategory(null); setHasMore(false); setTotalCount(0); loadedPagesRef.current = 0 }
+      return
+    }
+    const pageNum = reset ? 0 : loadedPagesRef.current
+    const result = await fetchProducts(catId, pageNum, PAGE_SIZE)
+    const newData = (result.catProducts?.data ?? []) as Database['public']['Tables']['products']['Row'][]
+    if (reset) {
+      setRecievedCategory((result.category?.data ?? null) as Database['public']['Tables']['categories']['Row'] | null)
+      setProducts(newData)
+      loadedPagesRef.current = 1
+    } else {
+      setProducts(prev => [...(prev ?? []), ...newData])
+      loadedPagesRef.current = pageNum + 1
+    }
+    setHasMore(result.hasMore ?? false)
+    setTotalCount(result.totalCount ?? 0)
+  }, [])
+
   useEffect(() => {
-    const categoryProducts = async () => {
-      const result = await fetchProducts(effectiveCategory);
-      const productsData = [...(result.catProducts?.data || [])];
-      const categoryData = result.category?.data ? [result.category.data] : [];
-      setRecievedCategory(categoryData.length > 0 ? categoryData[0] as Database['public']['Tables']['categories']['Row'] : null)
-      setProducts(productsData.map((product) => product as Database['public']['Tables']['products']['Row']))
-    };
-    categoryProducts();
-  }, [effectiveCategory]);
+    loadProducts(effectiveCategory, true)
+  }, [effectiveCategory, loadProducts])
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (!sentinel) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && hasMore && !isLoadingMore) {
+          setIsLoadingMore(true)
+          loadProducts(effectiveCategory, false).finally(() => setIsLoadingMore(false))
+        }
+      },
+      { threshold: 0 }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasMore, isLoadingMore, effectiveCategory, loadProducts])
 
   useEffect(() => {
     if (refetchProduct) {
@@ -156,7 +191,10 @@ export function ProductsSection({
           <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow">
             <Package className="h-4 w-4 text-white" />
           </div>
-          <CardTitle className="text-blue-900">Products{recievedCategory ? `: ${recievedCategory.cat_name}` : ""}</CardTitle>
+          <CardTitle className="text-blue-900">
+            Products{recievedCategory ? `: ${recievedCategory.cat_name}` : ""}
+            {totalCount > 0 && <span className="text-sm font-normal text-blue-500 ml-2">({totalCount} items)</span>}
+          </CardTitle>
         </div>
         <AddProductDialog
           categoryUuid={effectiveCategory}
@@ -418,6 +456,15 @@ export function ProductsSection({
             )}
           </TableBody>
         </Table>
+        <div ref={sentinelRef} className="h-2" />
+        {isLoadingMore && (
+          <div className="flex justify-center py-4">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        {!hasMore && (products?.length ?? 0) > 0 && (
+          <p className="text-center text-xs text-muted-foreground py-3">All {totalCount} products loaded</p>
+        )}
       </CardContent>
     </Card>
   )
