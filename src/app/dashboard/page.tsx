@@ -24,7 +24,7 @@ import {
 
 const NATIVE_TABS = [
   { key: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
-  { key: "categories", label: "Categories", Icon: Tag },
+  { key: "categories", label: "Catalogue", Icon: Tag },
   { key: "brands", label: "Brands", Icon: Layers },
   { key: "products", label: "Products", Icon: Package },
   { key: "orders", label: "Orders", Icon: ShoppingCart },
