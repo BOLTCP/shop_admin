@@ -2,7 +2,6 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { SupabaseClient } from '@supabase/supabase-js';
 import { Database } from '@/types/supabase';
 
 // ─── Products ────────────────────────────────────────────────────────────────
@@ -27,7 +26,7 @@ export async function fetchProducts(selectedCategory?: string, page = 0, pageSiz
     .select('*, brands(brand_name, slug, logo_url)', { count: 'exact' })
 
   if (catPath) {
-    query = query.or(`category_path.eq.${catPath},category_path.like.${catPath}.%`)
+    query = query.filter('category_path', 'cd', catPath)
   }
 
   const products = await query.range(from, from + pageSize - 1)
