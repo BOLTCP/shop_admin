@@ -27,6 +27,8 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@iconify-icon/react": "^3.0.3",
+    "@iconify-icon/solid": "^3.0.3",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

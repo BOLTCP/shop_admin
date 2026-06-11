@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useTransition, useMemo } from "react"
+import { Icon } from '@iconify-icon/react';
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -28,6 +29,7 @@ interface Category {
   path: string | null
   path_string: string | null
   created_at: string
+  icon_name: string | null
 }
 
 interface Brand {
@@ -217,13 +219,10 @@ export function CategoriesSection({ onSelectCategory }: { onSelectCategory?: (uu
                           ) : (
                             <span className="h-4 w-4 shrink-0" />
                           )}
-                          {cat.icon_url ? (
-                            <img
-                              src={cat.icon_url}
-                              alt=""
-                              className="h-6 w-6 rounded object-contain bg-white border border-border p-0.5 shrink-0"
-                              onError={(e) => { (e.target as HTMLImageElement).style.display = "none" }}
-                            />
+                          {cat.icon_name ? (
+                            <div className="alert">
+                              <Icon icon={cat.icon_name} />
+                            </div>
                           ) : (
                             <div className={`h-6 w-6 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${levelColor}`}>
                               {(cat.cat_name ?? "?").slice(0, 1).toUpperCase()}
